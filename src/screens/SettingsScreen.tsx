@@ -1,5 +1,6 @@
+import Constants from 'expo-constants';
 import React, { useEffect, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Cycle, onOff, onOffLabel, Row } from '../components/Rows';
@@ -13,6 +14,10 @@ const CONNECT_ERROR = {
   taken: '둘 중 한 명에게 이미 파트너가 있어요.',
   error: '연결하지 못했어요. 잠시 뒤 다시 해 주세요.',
 } as const;
+
+/** 앱 버전은 app.json 의 version 을 그대로 보여요. */
+const APP_VERSION = Constants.expoConfig?.version ?? '';
+const CONTACT = 'zjavbxj15913@naver.com';
 
 /** ⑥ 설정 · 연결: 토글 대신 게임 옵션처럼 ‹ 켜짐 › */
 export function SettingsScreen({ onDemoArrive }: { onDemoArrive: () => void }) {
@@ -146,6 +151,17 @@ export function SettingsScreen({ onDemoArrive }: { onDemoArrive: () => void }) {
               : '상대에게 내 코드를 알려 주거나, 상대 코드를 입력해 연결해 주세요.'}
         </Text>
       )}
+
+      <Text style={[display(11, 0.2), styles.section]}>정보</Text>
+      <Row label="버전">
+        <Text style={[body(15), styles.info]}>{APP_VERSION}</Text>
+      </Row>
+      {/* 누르면 메일 앱이 열려요. 메일 앱이 없으면 아무 일도 없어요. */}
+      <Row label="문의 · 의견" onPress={() => Linking.openURL(`mailto:${CONTACT}`).catch(() => {})}>
+        <Text numberOfLines={1} style={[body(15), styles.info]}>
+          {CONTACT}
+        </Text>
+      </Row>
     </ScrollView>
   );
 }
@@ -168,5 +184,6 @@ const styles = StyleSheet.create({
   label: { color: colors.text, fontSize: 15, flex: 1 },
   connect: { backgroundColor: '#fff', paddingVertical: 8, paddingHorizontal: 14 },
   section: { opacity: 0.5, paddingHorizontal: 20, paddingTop: 28, paddingBottom: 6 },
+  info: { color: colors.muted, flexShrink: 1 },
   note: { opacity: 0.5, paddingHorizontal: 20, paddingTop: 18 },
 });
