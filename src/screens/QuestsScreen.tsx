@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Objective } from '../components/Objective';
 import { Button } from '../components/Rows';
 import { placeLabel } from '../geo';
-import { dueLabel, elapsedLabel, josa, nameOf, Quest, useQuests } from '../store';
+import { canComplete, canReport, dueLabel, elapsedLabel, josa, nameOf, Quest, useQuests, waitingConfirm } from '../store';
 import { body, colors, display } from '../theme';
 
 type Box = 'received' | 'self' | 'sent';
@@ -27,7 +27,7 @@ const EMPTY: Record<Box, string> = {
  * 위는 분류, 가운데는 목록(고른 줄은 흰 배경 반전), 아래는 고른 퀘스트 상세.
  */
 export function QuestsScreen({ onShowOnMap, initialId }: { onShowOnMap: (id: string) => void; initialId?: string }) {
-  const { state, here, completeQuest } = useQuests();
+  const { state, here, completeQuest, reportQuest } = useQuests();
   const insets = useSafeAreaInsets();
 
   const initialBox = useMemo<Box>(() => {
@@ -52,7 +52,9 @@ export function QuestsScreen({ onShowOnMap, initialId }: { onShowOnMap: (id: str
 
   const sel = list.find((q) => q.id === selectedId);
   const place = sel?.place;
-  const canAct = sel && sel.to === 'me' && !sel.completedAt;
+  const canAct = sel && (canComplete(sel) || canReport(sel));
+  const partner = nameOf(state, 'partner');
+  const sentToPartner = !!sel && sel.from === 'me' && sel.to === 'partner';
 
   return (
     <View style={styles.root}>
@@ -81,6 +83,8 @@ export function QuestsScreen({ onShowOnMap, initialId }: { onShowOnMap: (id: str
                 {q.title}
                 {done ? '  ✓' : ''}
               </Text>
+              {/* 상대가 "다 했어요"를 눌러 내 확인을 기다리는 퀘스트 */}
+              {!done && q.from === 'me' && q.to === 'partner' && !!q.reportedAt && <View style={[styles.dot, { backgroundColor: colors.partner }]} />}
               {!done && q.place && <View style={[styles.dot, { backgroundColor: colors.goal }]} />}
             </Pressable>
           );
@@ -105,9 +109,19 @@ export function QuestsScreen({ onShowOnMap, initialId }: { onShowOnMap: (id: str
               <Text style={[body(13), { color: colors.done, marginTop: 14 }]}>
                 완료 · {elapsedLabel(sel)}
               </Text>
-            ) : sel.to === 'partner' ? (
+            ) : sentToPartner ? (
               <Text style={[body(13), { color: colors.partner, marginTop: 14 }]}>
-                {josa(nameOf(state, 'partner'), '이', '가')} 진행 중
+                {sel.completer !== 'from'
+                  ? `${josa(partner, '이', '가')} 진행 중`
+                  : sel.reportedAt
+                    ? `${josa(partner, '이', '가')} 다 했대요. 확인해 주세요.`
+                    : `${josa(partner, '이', '가')} 진행 중 · 내가 확인하면 끝나요`}
+              </Text>
+            ) : waitingConfirm(sel) ? (
+              <Text style={[body(13), { color: colors.partner, marginTop: 14 }]}>{partner}의 확인을 기다리는 중</Text>
+            ) : canReport(sel) ? (
+              <Text style={[body(13), { color: colors.partner, marginTop: 14 }]}>
+                다 하고 알리면 {josa(partner, '이', '가')} 확인해요
               </Text>
             ) : null}
           </View>
@@ -116,8 +130,12 @@ export function QuestsScreen({ onShowOnMap, initialId }: { onShowOnMap: (id: str
 
       {canAct && (
         <View style={[styles.actions, { bottom: insets.bottom + 16 }]}>
-          {place && <Button kind="outline" label="지도에서 보기" onPress={() => onShowOnMap(sel.id)} />}
-          <Button label="완료 ✓" onPress={() => completeQuest(sel.id)} />
+          {place && sel.to === 'me' && <Button kind="outline" label="지도에서 보기" onPress={() => onShowOnMap(sel.id)} />}
+          {canReport(sel) ? (
+            <Button label="다 했어요" onPress={() => reportQuest(sel.id)} />
+          ) : (
+            <Button label={sentToPartner ? '완료 확인 ✓' : '완료 ✓'} onPress={() => completeQuest(sel.id)} />
+          )}
         </View>
       )}
     </View>

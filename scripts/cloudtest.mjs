@@ -55,7 +55,8 @@ async function connect(u, code) {
     return 'ok';
   });
 }
-const addQuest = (u, toUid, title) => addDoc(collection(u.db, 'quests'), {
+const addQuest = (u, toUid, title, extra = {}) => addDoc(collection(u.db, 'quests'), {
+  ...extra,
   fromUid: u.uid, toUid, members: u.uid === toUid ? [u.uid] : [u.uid, toUid],
   title, objective: '테스트 목표 문장', highlights: [0], placeId: null, due: null, createdAt: Date.now(), completedAt: null,
 });
@@ -103,10 +104,25 @@ try {
   check('A sees completion in real time', await Promise.race([doneSeen, new Promise((r) => setTimeout(() => r(false), 10000))]));
   await denied('B completes same quest twice', () => updateDoc(doc(B.db, 'quests', q1.id), { completedAt: Date.now() }));
 
+  // 보낸 사람이 확인해야 끝나는 퀘스트 (completer: 'from')
+  const q3 = await addQuest(A, B.uid, '확인 퀘스트', { completer: 'from', reportedAt: null }); created.push([A, q3]);
+  check('A sends confirm-quest', true);
+  await denied('B completes confirm-quest directly', () => updateDoc(doc(B.db, 'quests', q3.id), { completedAt: Date.now() }));
+  await denied('A reports own sent quest', () => updateDoc(doc(A.db, 'quests', q3.id), { reportedAt: Date.now() }));
+  await updateDoc(doc(B.db, 'quests', q3.id), { reportedAt: Date.now() });
+  check('B reports done', true);
+  await denied('B reports twice', () => updateDoc(doc(B.db, 'quests', q3.id), { reportedAt: Date.now() }));
+  await updateDoc(doc(A.db, 'quests', q3.id), { completedAt: Date.now() });
+  check('A confirms completion', true);
+  await denied('A sends quest with bad completer', () => addQuest(A, B.uid, 'bad', { completer: 'anyone' }));
+  await denied('A sends quest already reported', () => addQuest(A, B.uid, 'bad', { completer: 'from', reportedAt: 1 }));
+  const q4 = await addQuest(A, B.uid, '보통 퀘스트'); created.push([A, q4]);
+  await denied('B reports a normal quest', () => updateDoc(doc(B.db, 'quests', q4.id), { reportedAt: Date.now() }));
+
   const q2 = await addQuest(A, A.uid, '헬스장 가기'); created.push([A, q2]);
   check('A writes self quest', true);
   const list = await getDocs(query(collection(A.db, 'quests'), where('members', 'array-contains', A.uid)));
-  check('A query lists 2 quests', list.size === 2, String(list.size));
+  check('A query lists 4 quests', list.size === 4, String(list.size));
 
   // disconnect (B side), mirrors cloud.disconnect
   await runTransaction(B.db, async (tx) => {
