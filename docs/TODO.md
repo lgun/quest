@@ -11,17 +11,14 @@
 - **3단계, 휴대폰 알림 (PR #2):** 새 퀘스트·완료 알림, 설정의 푸시 알림·완료 알림 반영
 - **빌드 설정 (PR #3, #4):** `eas.json` preview(APK) 프로필, `google-services.json`, Expo 프로젝트 ID, 안드로이드 prebuild 확인
 
-## 사용자가 콘솔에서 할 일 (아직 안 됨)
+## 사용자가 할 일
 
 1. ~~**보안 규칙 게시**~~ 완료. 12-18 05:51 에 `pushtest` 13개, `cloudtest` 21개 모두 통과했어요.
-2. **첫 안드로이드 빌드:** 컴퓨터에서 `npx eas-cli login` → `npx eas-cli build -p android --profile preview`.
-   keystore 를 만들지 물으면 **Y** (Expo 가 만들어서 보관). expo.dev 웹의 "Choose Android upload keystore" 화면은 기존 키를 올리는 곳이라 쓰지 않아요.
-   웹에서 GitHub 로 빌드하는 기능은 이 첫 빌드가 성공한 뒤에 쓸 수 있어요.
-3. **FCM V1 키 올리기:** Firebase 콘솔 > 프로젝트 설정 > 서비스 계정 > 새 비공개 키 생성 (사용자가 이미 받아 둠).
-   첫 빌드 뒤 expo.dev > Project settings > Credentials > Android `com.lgun.quest` > FCM V1 service account key 에 올려요.
-   또는 `npx eas-cli credentials` → Android → production → Google Service Account → FCM V1 → Upload. 이 파일은 절대 저장소에 올리지 않아요.
-4. **두 휴대폰에 APK 설치:** 빌드 끝에 나오는 링크·QR 로 설치 (출처를 알 수 없는 앱 허용).
-5. **남은 시험 계정 지우기:** Firestore `users` 의 닉네임 "플레이어" 문서 둘 (`kum205ZlANa3kJ5Pg9AkJgIT9hz2`, `k4av2TDjIdYXEmEWNGfh76Jjesr1`), `codes/NJ6-4WX`, `codes/53G-NVE`, 같은 ID 의 익명 Authentication 사용자 둘. 시험하다 남은 것이고, 규칙상 본인만 지울 수 있어 콘솔에서 지워야 해요.
+2. ~~**첫 안드로이드 빌드**~~ 완료 (12-18). 서명 키(keystore)는 Expo 가 만들어 보관해요. 다시 만들 때는 `npx eas-cli build -p android --profile preview --non-interactive --no-wait`.
+   지도(`react-native-webview`)와 위치(`expo-location`)가 들어간 빌드예요.
+3. ~~**FCM V1 키 올리기**~~ 사용자가 expo.dev Credentials 에 올렸어요 (12-18). 알림이 실제로 오는지는 아직 못 봤어요.
+4. **두 휴대폰에 APK 설치:** expo.dev > quest > Builds 의 최신 빌드에서 Install 을 눌러 나오는 링크·QR 로 설치 (출처를 알 수 없는 앱 허용).
+5. ~~**남은 시험 계정 지우기**~~ 완료 (12-18). `node scripts/listleft.mjs` 로 users 0, codes 0 확인.
 
 ## 시험하지 못한 것
 
