@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PlacePicker } from '../components/PlacePicker';
@@ -64,6 +64,32 @@ export function CreateScreen({ onSent }: { onSent?: (to: Who) => void }) {
   const [completer, setCompleter] = useState<'to' | 'from'>('to');
   const [notice, setNotice] = useState('');
 
+  // 안드로이드는 키보드가 떠도 화면이 줄지 않아서, 키보드 높이만큼 아래를 비우고
+  // 마감 시간 칸이 키보드 위로 보이게 직접 올려요.
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const timeRowY = useRef(0);
+  const timeFocused = useRef(false);
+  const [keyboard, setKeyboard] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const show = Keyboard.addListener('keyboardDidShow', (e) => setKeyboard(e.endCoordinates.height));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboard(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
+  const revealTime = () => scroll.current?.scrollTo({ y: Math.max(0, timeRowY.current - 96), animated: true });
+
+  useEffect(() => {
+    if (!keyboard || !timeFocused.current) return;
+    // 아래 여백이 늘어난 다음에 옮겨야 끝까지 올라가요.
+    const t = setTimeout(revealTime, 50);
+    return () => clearTimeout(t);
+  }, [keyboard]);
+
   useEffect(() => {
     if (!targets.includes(to)) setTo(targets[0]);
   }, [targets, to]);
@@ -117,7 +143,11 @@ export function CreateScreen({ onSent }: { onSent?: (to: Who) => void }) {
 
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 110 + insets.bottom }}>
+      <ScrollView
+        ref={scroll}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: 110 + insets.bottom + keyboard }}
+      >
         {targets.length > 1 ? (
           <Cycle label="대상" options={targets} value={to} onChange={setTo} render={whoName} valueStyle={whoStyle} />
         ) : (
@@ -179,25 +209,34 @@ export function CreateScreen({ onSent }: { onSent?: (to: Who) => void }) {
 
         <Cycle label="마감" options={DAYS} value={day} onChange={changeDay} render={dayLabel} />
         {day >= 0 && (
-          <Row label="마감 시간">
-            <Pressable onPress={() => stepTime(-1)} hitSlop={10} accessibilityLabel="30분 앞으로">
-              <Text style={rowStyles.arrow}>‹</Text>
-            </Pressable>
-            <TextInput
-              value={timeText}
-              onChangeText={setTimeText}
-              onBlur={commitTime}
-              onSubmitEditing={commitTime}
-              keyboardType="number-pad"
-              selectTextOnFocus
-              maxLength={5}
-              accessibilityLabel="마감 시간 직접 입력"
-              style={[styles.input, styles.timeInput]}
-            />
-            <Pressable onPress={() => stepTime(1)} hitSlop={10} accessibilityLabel="30분 뒤로">
-              <Text style={rowStyles.arrow}>›</Text>
-            </Pressable>
-          </Row>
+          <View onLayout={(e) => (timeRowY.current = e.nativeEvent.layout.y)}>
+            <Row label="마감 시간">
+              <Pressable onPress={() => stepTime(-1)} hitSlop={10} accessibilityLabel="30분 앞으로">
+                <Text style={rowStyles.arrow}>‹</Text>
+              </Pressable>
+              <TextInput
+                value={timeText}
+                onChangeText={setTimeText}
+                onFocus={() => {
+                  timeFocused.current = true;
+                  if (keyboard) revealTime();
+                }}
+                onBlur={() => {
+                  timeFocused.current = false;
+                  commitTime();
+                }}
+                onSubmitEditing={commitTime}
+                keyboardType="number-pad"
+                selectTextOnFocus
+                maxLength={5}
+                accessibilityLabel="마감 시간 직접 입력"
+                style={[styles.input, styles.timeInput]}
+              />
+              <Pressable onPress={() => stepTime(1)} hitSlop={10} accessibilityLabel="30분 뒤로">
+                <Text style={rowStyles.arrow}>›</Text>
+              </Pressable>
+            </Row>
+          </View>
         )}
         {day >= 0 && (
           <Text style={[styles.hint, styles.dueHint]}>
