@@ -1,0 +1,83 @@
+# Quest — 에이전트 안내
+
+둘이서 서로에게 심부름을 "퀘스트"로 보내는 안드로이드 앱이에요. 하는 일은 평범한 심부름이지만, 화면은 오픈월드 게임의 미션 화면처럼 깔끔하고 절제되게 만들어요. **UI가 깔끔한 게 이 프로젝트의 핵심 중 핵심**이에요.
+
+- 게임 로고·이름·서체·그래픽·에셋은 절대 쓰지 않아요. 화면 구성 방식(가장자리 HUD, 하단 자막, 중앙 연출)만 참고한 오리지널 디자인이에요.
+- 사용자는 한국어를 써요. 앱 문구, 주석, 커밋 설명의 한국어 부분은 존댓말 "~해요" 체로 맞춰요.
+- 남은 일과 진행 상황은 [`docs/TODO.md`](docs/TODO.md)에 있어요. 작업을 시작하기 전에 먼저 읽어 주세요.
+
+## 스택
+
+- Expo SDK 58, React Native 0.88, React 19, TypeScript (strict)
+- Firebase JS SDK 13: 익명 로그인 + Firestore (프로젝트 `quest-8bb59`)
+- 알림: `expo-notifications` + Expo 푸시 서비스 (Cloud Functions 없음, Firebase 유료 요금제 불필요)
+- 빌드: EAS (Expo 프로젝트 ID는 `app.json` 의 `extra.eas.projectId`), 안드로이드 패키지 `com.lgun.quest`
+- 대상 기기: 안드로이드 두 대 (아이폰 없음)
+
+## 실행과 확인
+
+```bash
+npm install
+npm start                 # 개발 서버. 알림은 Expo Go에서 안 되니 개발/프리뷰 빌드 필요
+npm run web               # 브라우저 (알림 없음, 화면 확인용)
+npm run typecheck         # tsc --noEmit
+npx expo export -p android --output-dir /tmp/out   # 번들 빌드 확인
+npx eas-cli build -p android --profile preview      # 설치용 APK (eas.json)
+```
+
+- 새 패키지는 `npx expo install <이름>` 으로 SDK에 맞는 버전을 받아요.
+- 서버 규칙 시험: `node scripts/cloudtest.mjs` (연결·퀘스트 21개 항목), `node scripts/pushtest.mjs` (알림 설정 규칙). 둘 다 실제 서버에 익명 계정을 만들고 끝나면 지워요. `node scripts/listleft.mjs` 는 남은 시험 데이터를 보여줘요.
+- 시험 빌드에서 계정을 지우려면 `EXPO_PUBLIC_QA=1` 로 빌드하면 브라우저 콘솔에 `__questQA.deleteAccount()` 가 생겨요. 일반 빌드에는 들어가지 않아요.
+
+## 구조
+
+```
+App.tsx                         지도 ↔ 일시정지 메뉴(퀘스트·작성·설정) 전환, 도착·완료 장면
+src/theme.ts                    색·글자·움직임 값 (디자인 값은 전부 여기)
+src/store.tsx                   상태: 서버 모드(Firebase) / 체험 모드(기기 안에만), 이벤트 큐, 알림 보내기
+src/firebase/config.ts          Firebase 웹 설정 (공개 식별자, EXPO_PUBLIC_FIREBASE_* 로 덮어쓰기 가능)
+src/firebase/auth(.native).ts   웹/폰 로그인 유지 방식
+src/firebase/cloud.ts           Firestore 읽기·쓰기, 연결/끊기 트랜잭션, 알림 설정 저장
+src/push/register(.native).ts   알림 허용 + Expo 푸시 주소 받기 (웹은 아무것도 안 함)
+src/push/send.ts                상대 주소로 Expo 푸시 서비스 호출
+src/components/                 Objective(하단 자막), MenuTabs, Rows(행·‹ › 선택), Band, EventOverlay, FakeMap
+src/screens/                    MapScreen, QuestsScreen, CreateScreen, SettingsScreen
+firestore.rules                 보안 규칙 (콘솔에 붙여 넣어 게시)
+app.config.js                   google-services.json 과 EAS 프로젝트 ID 를 있을 때만 덧붙임
+scripts/                        실제 서버 대상 규칙 시험
+docs/screens/                   화면 시안 캡처
+```
+
+### 데이터 (Firestore)
+
+```
+users/{uid}               { nickname, code, partnerUid | null, createdAt }
+codes/{code}              { uid }                     코드 ABC-123 형식, 코드로 사람 찾기
+quests/{id}               { members[], fromUid, toUid, title, objective, highlights[],
+                            placeId | null, due | null, createdAt(ms), completedAt | null }
+users/{uid}/private/push  { token | null, quest, complete, updatedAt }   나와 파트너만 읽음
+```
+
+- 연결은 트랜잭션으로 양쪽 `partnerUid` 를 함께 바꿔요. 규칙이 한쪽만 바꾸는 걸 막아요.
+- 목록은 "나에게 쓴 퀘스트 + 지금 파트너와 주고받은 퀘스트"만 보여요.
+- 도착 장면: 파트너가 나에게 보낸 퀘스트가 실시간으로 추가될 때. 완료 장면: 내가 보낸 퀘스트를 파트너가 끝냈을 때 (`by: 'partner'`, "건희가 완료").
+- 알림: 보낼 때와 완료할 때 상대의 `private/push` 를 읽어 켜져 있으면 Expo 푸시로 보내요. 앱을 보고 있을 땐 배너 없이 화면 연출만 떠요.
+
+## 디자인 규칙 (꼭 지켜요)
+
+- 지도가 주인공이에요. UI는 가장자리에만 두고, 화면 중앙은 퀘스트 도착·완료 연출 때만 써요.
+- 검은 반투명 패널(`colors.hud`) + 흰 글씨. **모서리 0**, 테두리·그림자 대신 여백과 명암.
+- 색은 의미로만: 노랑 `#F2C230` 목표, 파랑 `#4AA8FF` 나, 분홍 `#FF4F8B` 상대, 초록 `#3ECF6E` 완료. 그 밖에는 흑백.
+- 지금 목표는 영화 자막처럼 하단 중앙 한 줄(`SUBTITLE_BOTTOM`), 핵심 단어만 노란색.
+- 도착·완료 연출: 0.3초 페이드인, 2.5초 유지, 0.4초 페이드아웃 (`timing`). 누르면 바로 넘어가요.
+- 선택된 항목은 흰 배경 + 검정 글씨로 반전. 켜기/끄기는 토글 대신 `‹ 켜짐 ›` 좌우 선택. 탭 전환은 애니메이션 없이 즉시.
+- 제목·탭은 `display()` (굵은 좁은 고딕, 넓은 자간), 본문은 `body()`. 지도 위 글자에는 `onMapShadow`.
+- 새 색이나 값은 화면에 직접 쓰지 말고 `src/theme.ts` 에 추가해서 써요.
+- 화면을 바꾸면 웹으로 띄워 캡처해 보고, 글자가 세로로 꺾이거나(라벨에 `flexShrink: 0`) 연출이 자막과 겹치지 않는지 확인해요.
+
+## 지켜야 할 것
+
+- 비밀은 저장소에 올리지 않아요. Firebase 서비스 계정 비공개 키(JSON)는 `.gitignore` 로 막혀 있고, Expo 웹의 Credentials 에만 올려요. `google-services.json` 과 `src/firebase/config.ts` 의 API 키는 공개 식별자라 괜찮아요 (보호는 보안 규칙이 해요).
+- `firestore.rules` 를 바꾸면 사용자가 Firebase 콘솔 > Firestore Database > 규칙에 붙여 넣고 게시해야 반영돼요. 바꿨으면 꼭 알려 주세요.
+- 결제가 필요한 것(Firebase Blaze 요금제 등), 새 계정, 콘솔 설정은 사용자가 직접 해요.
+- 커밋은 기능 단위로, 브랜치 + PR 로 올려요.
