@@ -2,6 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { cloudEnabled } from './firebase/config';
+import { registerForPush, setForegroundHandler } from './push/register';
+import { sendPush } from './push/send';
 
 /**
  * 앱 상태와 액션. 화면은 이 파일의 useQuests() 만 써요.
@@ -241,6 +243,10 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, blank);
   const uidRef = useRef<string | null>(null);
   const partnerUidRef = useRef<string | null>(null);
+  const nickRef = useRef('');
+  nickRef.current = state.me.nickname;
+  const [pushToken, setPushToken] = useState<string | null | undefined>(undefined);
+  const [signedInUid, setSignedInUid] = useState<string | null>(null);
 
   // ── 체험 모드: 이 기기 안에만 저장 ─────────────────────────────
   useEffect(() => {
@@ -286,6 +292,14 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
       uidRef.current = user.uid;
       await cloud.ensureUser(user.uid, '플레이어');
       if (!alive) return;
+      setSignedInUid(user.uid);
+      setForegroundHandler();
+      registerForPush()
+        .then((t) => alive && setPushToken(t))
+        .catch((e) => {
+          console.warn('[quest] push', e);
+          if (alive) setPushToken(null);
+        });
       stopMe = cloud.watchUser(user.uid, (u) => u && setCloudMe(u), fail);
       const done = new Set<string>();
       stopQuests = cloud.watchQuests(
@@ -312,6 +326,31 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
       stopMe?.();
       stopQuests?.();
     };
+  }, []);
+
+  const rawQuestsRef = useRef(rawQuests);
+  rawQuestsRef.current = rawQuests;
+
+  // 내 알림 주소와 알림 설정을 서버에 올려 둬요. 상대가 알림을 보낼 때 이걸 보고 보내요.
+  const { push: pushOn, completeNotify } = state.settings;
+  useEffect(() => {
+    if (!cloud || !signedInUid || pushToken === undefined) return;
+    cloud
+      .savePushPrefs(signedInUid, { token: pushToken, quest: pushOn, complete: pushOn && completeNotify })
+      .catch((e) => console.warn('[quest] push prefs', e));
+  }, [signedInUid, pushToken, pushOn, completeNotify]);
+
+  /** 파트너가 알림을 켜 두었으면 휴대폰으로 알려요. 실패해도 퀘스트는 이미 서버에 있어요. */
+  const notifyPartner = useCallback(async (kind: 'quest' | 'complete', title: string, body: string, questId: string) => {
+    const other = partnerUidRef.current;
+    if (!cloud || !other) return;
+    try {
+      const prefs = await cloud.getPushPrefs(other);
+      if (!prefs?.token || !prefs[kind]) return;
+      await sendPush(prefs.token, { title, body, data: { questId, kind } });
+    } catch (e) {
+      console.warn('[quest] notify', e);
+    }
   }, []);
 
   // 파트너가 바뀌면 파트너 문서를 따라가요.
@@ -380,20 +419,33 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
           due: q.due ?? null,
           createdAt: Date.now(),
         })
-        .then((id) => q.to === 'me' && dispatch({ type: 'event', event: ev('arrive', id) }))
+        .then((id) => {
+          if (q.to === 'me') dispatch({ type: 'event', event: ev('arrive', id) });
+          else notifyPartner('quest', `새 퀘스트 · ${q.title}`, `${josa(nickRef.current || '상대', '이', '가')} 보냈어요. ${q.objective}`, id);
+        })
         .catch((e) => dispatch({ type: 'cloudError', message: String(e) }));
       return;
     }
     const quest: Quest = { ...q, id: uid(), from: 'me', createdAt: Date.now() };
     // 나에게 쓴 퀘스트는 바로 "새 퀘스트" 장면으로 맞이해요. 상대에게 보낸 건 상대 폰에서 떠요.
     dispatch({ type: 'add', quest, event: q.to === 'me' ? ev('arrive', quest.id) : undefined });
-  }, []);
+  }, [notifyPartner]);
 
   const completeQuest = useCallback((id: string) => {
     const at = Date.now();
-    if (cloud) cloud.completeQuest(id, at).catch((e) => dispatch({ type: 'cloudError', message: String(e) }));
+    if (cloud) {
+      const q = rawQuestsRef.current.find((x) => x.id === id);
+      cloud
+        .completeQuest(id, at)
+        .then(() => {
+          // 파트너가 보낸 퀘스트를 끝냈으면 보낸 사람에게 알려요.
+          if (q && q.fromUid !== uidRef.current)
+            notifyPartner('complete', '퀘스트 완료', `${josa(nickRef.current || '상대', '이', '가')} ${josa(q.title, '을', '를')} 끝냈어요.`, id);
+        })
+        .catch((e) => dispatch({ type: 'cloudError', message: String(e) }));
+    }
     dispatch({ type: 'complete', id, at, event: ev('complete', id) });
-  }, []);
+  }, [notifyPartner]);
 
   const receiveDemoQuest = useCallback(() => {
     if (cloud) return;
