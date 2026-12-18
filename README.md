@@ -36,27 +36,35 @@ npm run typecheck
 ```
 App.tsx                     지도 ↔ 일시정지 메뉴(퀘스트·작성·설정) 전환, 도착·완료 장면
 src/theme.ts                색·글자·움직임 값
-src/store.tsx               퀘스트·파트너·설정 상태 (지금은 기기 안 저장)
+src/store.tsx               퀘스트·파트너·설정 상태 (서버 모드 / 체험 모드)
+src/firebase/               Firebase 설정, 로그인, Firestore 읽기·쓰기
 src/components/FakeMap.tsx  시안용 다크 지도 (나중에 카카오맵 자리)
 src/components/EventOverlay.tsx  ① 도착 · ③ 완료
 src/screens/                ② 지도 · ④ 목록 · ⑤ 작성 · ⑥ 설정
 ```
 
-## 지금 되는 것 (1단계)
+## 서버 (Firebase)
+
+- 프로젝트 `quest-8bb59`. 설정값은 [`src/firebase/config.ts`](src/firebase/config.ts).
+- 익명 로그인 + Firestore 로 둘이 실시간으로 주고받아요. 구조와 접근 규칙은 [`src/firebase/cloud.ts`](src/firebase/cloud.ts), [`firestore.rules`](firestore.rules).
+- 규칙을 바꾸면 Firebase 콘솔 > Firestore Database > 규칙 에 붙여 넣고 게시하거나, `firebase deploy --only firestore:rules`.
+- `EXPO_PUBLIC_FIREBASE_API_KEY=` (빈 값)으로 실행하면 서버 없이 체험 모드로 떠요.
+
+## 지금 되는 것
 
 - 퀘스트 쓰기: 대상(상대/나), 제목, 목표 문장(단어를 눌러 노란 강조), 장소, 마감
 - 지도: 장소가 있는 미완료 퀘스트를 노란 원으로, 나·상대 위치, 목표까지 점선, 진행 중 목록, 완료 버튼
 - 목록: 받은 / 내 할일 / 보낸, 상세와 완료, 지도에서 보기
 - 도착·완료 장면, 닉네임·내 코드·파트너 연결·연결 끊기, 알림·효과음 옵션
-- 설정의 "체험" 줄로 상대가 보낸 퀘스트가 도착하는 장면을 볼 수 있어요
+- 코드로 파트너 연결(이미 파트너가 있으면 막힘), 연결 끊기, 실시간 퀘스트 주고받기
+- 상대가 보낸 퀘스트가 오면 ① 도착 장면, 내가 보낸 퀘스트를 상대가 끝내면 ③ 완료 장면
 
-데이터는 이 기기 안에만 저장돼요. 지도와 장소는 시안용이에요.
+지도와 장소는 아직 시안용이에요.
 
 ## 다음 단계
 
-1. **연결과 동기화:** Firebase 익명 로그인 + Firestore. `src/store.tsx`의 액션 이름은 그대로 두고 안쪽만 서버 호출로 바꿔요. 연결할 때 이미 파트너가 있는 사람은 막아요.
-2. **푸시:** Firebase Cloud Messaging + Cloud Functions로 새 퀘스트·완료 알림. 앱이 켜져 있으면 푸시 대신 ①③ 장면.
-3. **지도:** `FakeMap`을 카카오맵 다크 스타일로 바꾸고, 장소는 검색으로 고르기.
-4. **(선택) 길 안내:** 카카오 도보 경로로 노란 점선.
+1. **푸시:** Firebase Cloud Messaging + Cloud Functions로 새 퀘스트·완료 알림. 앱이 켜져 있으면 푸시 대신 ①③ 장면.
+2. **지도:** `FakeMap`을 카카오맵 다크 스타일로 바꾸고, 장소는 검색으로 고르기.
+3. **(선택) 길 안내:** 카카오 도보 경로로 노란 점선.
 
 정하지 않은 것: 연결 때 상대 수락 단계, 완료 퀘스트 보관 기간.

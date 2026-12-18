@@ -1,10 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+
+import { cloudEnabled } from './firebase/config';
 
 /**
- * 1단계 데이터 층: 기기 안에만 저장해요.
- * 2단계에서 Firebase(익명 로그인 + Firestore)로 바꿀 때 이 파일의 액션 이름은 그대로 두고
- * 안쪽만 서버 호출로 바꾸면 화면 코드는 손대지 않아도 돼요.
+ * 앱 상태와 액션. 화면은 이 파일의 useQuests() 만 써요.
+ * - 서버 모드: Firebase 익명 로그인 + Firestore 로 둘이 실시간으로 주고받아요.
+ * - 체험 모드: Firebase 설정이 없으면 이 기기 안에만 저장하고 가짜 데이터로 시작해요.
  */
 
 export type Who = 'me' | 'partner';
@@ -35,10 +37,13 @@ export type Person = { nickname: string; code: string };
 
 export type Settings = { push: boolean; completeNotify: boolean; sound: boolean };
 
-export type QuestEvent = { key: number; kind: 'arrive' | 'complete'; questId: string };
+/** by: 'partner' 면 상대가 내 퀘스트를 끝낸 것 */
+export type QuestEvent = { key: number; kind: 'arrive' | 'complete'; questId: string; by?: Who };
 
 export type State = {
   loaded: boolean;
+  mode: 'local' | 'cloud';
+  cloudError?: string;
   me: Person;
   partner: Person | null;
   settings: Settings;
@@ -89,6 +94,7 @@ const seed = (): State => {
   const now = Date.now();
   return {
     loaded: true,
+    mode: 'local',
     me: { nickname: '건희', code: makeCode() },
     partner: { nickname: '민지', code: 'M1N-J1X' },
     settings: { push: true, completeNotify: true, sound: false },
@@ -151,10 +157,14 @@ type Action =
   | { type: 'load'; state: State }
   | { type: 'add'; quest: Quest; event?: QuestEvent }
   | { type: 'complete'; id: string; at: number; event: QuestEvent }
+  | { type: 'event'; event: QuestEvent }
   | { type: 'shiftEvent' }
   | { type: 'nickname'; value: string }
   | { type: 'partner'; value: Person | null }
-  | { type: 'settings'; value: Partial<Settings> };
+  | { type: 'settings'; value: Partial<Settings> }
+  | { type: 'cloudMe'; me: Person }
+  | { type: 'cloudQuests'; quests: Quest[] }
+  | { type: 'cloudError'; message: string };
 
 const reducer = (s: State, a: Action): State => {
   switch (a.type) {
@@ -168,6 +178,8 @@ const reducer = (s: State, a: Action): State => {
         quests: s.quests.map((q) => (q.id === a.id ? { ...q, completedAt: a.at } : q)),
         events: [...s.events, a.event],
       };
+    case 'event':
+      return { ...s, events: [...s.events, a.event] };
     case 'shiftEvent':
       return { ...s, events: s.events.slice(1) };
     case 'nickname':
@@ -176,10 +188,19 @@ const reducer = (s: State, a: Action): State => {
       return { ...s, partner: a.value };
     case 'settings':
       return { ...s, settings: { ...s.settings, ...a.value } };
+    case 'cloudMe':
+      return { ...s, me: a.me, loaded: true, cloudError: undefined };
+    case 'cloudQuests':
+      return { ...s, quests: a.quests };
+    case 'cloudError':
+      return { ...s, loaded: true, cloudError: a.message };
   }
 };
 
-const KEY = 'quest-state-v1';
+const LOCAL_KEY = 'quest-state-v1';
+const SETTINGS_KEY = 'quest-settings-v1';
+
+export type ConnectResult = 'ok' | 'invalid' | 'self' | 'notfound' | 'taken' | 'error';
 
 type Api = {
   state: State;
@@ -188,7 +209,7 @@ type Api = {
   receiveDemoQuest: () => void;
   dismissEvent: () => void;
   setNickname: (v: string) => void;
-  connectPartner: (code: string) => 'ok' | 'invalid' | 'self';
+  connectPartner: (code: string) => Promise<ConnectResult>;
   disconnectPartner: () => void;
   updateSettings: (v: Partial<Settings>) => void;
 };
@@ -196,62 +217,231 @@ type Api = {
 const Ctx = createContext<Api | null>(null);
 
 let eventKey = 1;
+const ev = (kind: QuestEvent['kind'], questId: string, by?: Who): QuestEvent => ({ key: eventKey++, kind, questId, by });
+
+const normalizeCode = (raw: string) => {
+  const code = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return code.length === 6 ? `${code.slice(0, 3)}-${code.slice(3)}` : null;
+};
+
+const blank: State = {
+  loaded: false,
+  mode: cloudEnabled ? 'cloud' : 'local',
+  me: { nickname: '', code: '' },
+  partner: null,
+  settings: { push: true, completeNotify: true, sound: false },
+  quests: [],
+  events: [],
+};
+
+// 서버 설정이 있을 때만 Firebase 를 불러와요 (없으면 체험 모드).
+const cloud: typeof import('./firebase/cloud') | null = cloudEnabled ? require('./firebase/cloud') : null;
 
 export function QuestProvider({ children }: { children: React.ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, {
-    loaded: false,
-    me: { nickname: '', code: '' },
-    partner: null,
-    settings: { push: true, completeNotify: true, sound: false },
-    quests: [],
-    events: [],
-  });
+  const [state, dispatch] = useReducer(reducer, blank);
+  const uidRef = useRef<string | null>(null);
+  const partnerUidRef = useRef<string | null>(null);
 
+  // ── 체험 모드: 이 기기 안에만 저장 ─────────────────────────────
   useEffect(() => {
-    AsyncStorage.getItem(KEY)
+    if (cloud) return;
+    AsyncStorage.getItem(LOCAL_KEY)
       .then((raw) => {
         const saved = raw ? (JSON.parse(raw) as State) : null;
-        dispatch({ type: 'load', state: saved ? { ...saved, loaded: true, events: [] } : seed() });
+        dispatch({ type: 'load', state: saved ? { ...saved, mode: 'local', loaded: true, events: [] } : seed() });
       })
       .catch(() => dispatch({ type: 'load', state: seed() }));
   }, []);
 
   useEffect(() => {
     if (!state.loaded) return;
-    const { events, loaded, ...rest } = state;
-    AsyncStorage.setItem(KEY, JSON.stringify(rest)).catch(() => {});
+    if (state.mode === 'local') {
+      const { events, loaded, ...rest } = state;
+      AsyncStorage.setItem(LOCAL_KEY, JSON.stringify(rest)).catch(() => {});
+    } else {
+      AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings)).catch(() => {});
+    }
   }, [state]);
 
+  // ── 서버 모드: 익명 로그인 → 내 문서 → 파트너 문서 → 퀘스트 ─────────
+  const [cloudMe, setCloudMe] = useState<import('./firebase/cloud').CloudUser | null>(null);
+  const [cloudPartner, setCloudPartner] = useState<import('./firebase/cloud').CloudUser | null>(null);
+  const [rawQuests, setRawQuests] = useState<import('./firebase/cloud').CloudQuest[]>([]);
+
+  useEffect(() => {
+    if (!cloud) return;
+    let stopMe: (() => void) | undefined;
+    let stopQuests: (() => void) | undefined;
+    let alive = true;
+    const fail = (e: unknown) => {
+      console.warn('[quest] cloud', e);
+      dispatch({ type: 'cloudError', message: e instanceof Error ? e.message : String(e) });
+    };
+    AsyncStorage.getItem(SETTINGS_KEY)
+      .then((raw) => raw && dispatch({ type: 'settings', value: JSON.parse(raw) }))
+      .catch(() => {});
+    (async () => {
+      const user = await cloud.signIn();
+      if (!alive) return;
+      uidRef.current = user.uid;
+      await cloud.ensureUser(user.uid, '플레이어');
+      if (!alive) return;
+      stopMe = cloud.watchUser(user.uid, (u) => u && setCloudMe(u), fail);
+      const done = new Set<string>();
+      stopQuests = cloud.watchQuests(
+        user.uid,
+        (all, changes, first) => {
+          setRawQuests(all);
+          for (const c of changes) {
+            const q = c.quest;
+            const wasDone = done.has(q.id);
+            if (q.completedAt) done.add(q.id);
+            if (first) continue;
+            const fromPartner = q.fromUid !== user.uid && q.toUid === user.uid;
+            if (c.type === 'added' && fromPartner && !q.completedAt) dispatch({ type: 'event', event: ev('arrive', q.id) });
+            const partnerDid = q.fromUid === user.uid && q.toUid !== user.uid;
+            if (c.type === 'modified' && partnerDid && q.completedAt && !wasDone)
+              dispatch({ type: 'event', event: ev('complete', q.id, 'partner') });
+          }
+        },
+        fail,
+      );
+    })().catch(fail);
+    return () => {
+      alive = false;
+      stopMe?.();
+      stopQuests?.();
+    };
+  }, []);
+
+  // 파트너가 바뀌면 파트너 문서를 따라가요.
+  const partnerUid = cloudMe?.partnerUid ?? null;
+  useEffect(() => {
+    partnerUidRef.current = partnerUid;
+    if (!cloud || !partnerUid) {
+      setCloudPartner(null);
+      return;
+    }
+    return cloud.watchUser(partnerUid, setCloudPartner, (e) => console.warn('[quest] partner', e));
+  }, [partnerUid]);
+
+  useEffect(() => {
+    if (!cloudMe) return;
+    dispatch({ type: 'cloudMe', me: { nickname: cloudMe.nickname, code: cloudMe.code } });
+  }, [cloudMe]);
+
+  useEffect(() => {
+    if (!cloud) return;
+    dispatch({
+      type: 'partner',
+      value: partnerUid && cloudPartner ? { nickname: cloudPartner.nickname, code: cloudPartner.code } : null,
+    });
+  }, [partnerUid, cloudPartner]);
+
+  useEffect(() => {
+    const me = uidRef.current;
+    if (!cloud || !me) return;
+    const who = (uid: string): Who => (uid === me ? 'me' : 'partner');
+    // 나에게 쓴 것 + 지금 파트너와 주고받은 것만 보여요.
+    const visible = rawQuests.filter((q) =>
+      q.fromUid === me && q.toUid === me ? true : !!partnerUid && q.members.includes(partnerUid),
+    );
+    dispatch({
+      type: 'cloudQuests',
+      quests: visible.map((q) => ({
+        id: q.id,
+        title: q.title,
+        objective: q.objective,
+        highlights: q.highlights,
+        placeId: q.placeId ?? undefined,
+        due: q.due ?? undefined,
+        from: who(q.fromUid),
+        to: who(q.toUid),
+        createdAt: q.createdAt,
+        completedAt: q.completedAt ?? undefined,
+      })),
+    });
+  }, [rawQuests, partnerUid]);
+
+  // ── 액션 ─────────────────────────────────────────────────
   const createQuest = useCallback<Api['createQuest']>((q) => {
+    const me = uidRef.current;
+    if (cloud && me) {
+      const toUid = q.to === 'me' ? me : partnerUidRef.current;
+      if (!toUid) return;
+      cloud
+        .addQuest({
+          fromUid: me,
+          toUid,
+          title: q.title,
+          objective: q.objective,
+          highlights: q.highlights,
+          placeId: q.placeId ?? null,
+          due: q.due ?? null,
+          createdAt: Date.now(),
+        })
+        .then((id) => q.to === 'me' && dispatch({ type: 'event', event: ev('arrive', id) }))
+        .catch((e) => dispatch({ type: 'cloudError', message: String(e) }));
+      return;
+    }
     const quest: Quest = { ...q, id: uid(), from: 'me', createdAt: Date.now() };
     // 나에게 쓴 퀘스트는 바로 "새 퀘스트" 장면으로 맞이해요. 상대에게 보낸 건 상대 폰에서 떠요.
-    const event: QuestEvent | undefined = q.to === 'me' ? { key: eventKey++, kind: 'arrive', questId: quest.id } : undefined;
-    dispatch({ type: 'add', quest, event });
+    dispatch({ type: 'add', quest, event: q.to === 'me' ? ev('arrive', quest.id) : undefined });
   }, []);
 
   const completeQuest = useCallback((id: string) => {
-    dispatch({ type: 'complete', id, at: Date.now(), event: { key: eventKey++, kind: 'complete', questId: id } });
+    const at = Date.now();
+    if (cloud) cloud.completeQuest(id, at).catch((e) => dispatch({ type: 'cloudError', message: String(e) }));
+    dispatch({ type: 'complete', id, at, event: ev('complete', id) });
   }, []);
 
   const receiveDemoQuest = useCallback(() => {
+    if (cloud) return;
     const d = DEMO_INCOMING[Math.floor(Math.random() * DEMO_INCOMING.length)];
     const quest: Quest = { ...d, id: uid(), from: 'partner', to: 'me', createdAt: Date.now() };
-    dispatch({ type: 'add', quest, event: { key: eventKey++, kind: 'arrive', questId: quest.id } });
+    dispatch({ type: 'add', quest, event: ev('arrive', quest.id) });
   }, []);
 
   const dismissEvent = useCallback(() => dispatch({ type: 'shiftEvent' }), []);
-  const setNickname = useCallback((value: string) => dispatch({ type: 'nickname', value }), []);
   const updateSettings = useCallback((value: Partial<Settings>) => dispatch({ type: 'settings', value }), []);
-  const disconnectPartner = useCallback(() => dispatch({ type: 'partner', value: null }), []);
+
+  const setNickname = useCallback((value: string) => {
+    const me = uidRef.current;
+    if (cloud && me) cloud.setNickname(me, value).catch((e) => dispatch({ type: 'cloudError', message: String(e) }));
+    dispatch({ type: 'nickname', value });
+  }, []);
+
+  const disconnectPartner = useCallback(() => {
+    const me = uidRef.current;
+    const other = partnerUidRef.current;
+    if (cloud && me && other) {
+      cloud.disconnect(me, other).catch((e) => dispatch({ type: 'cloudError', message: String(e) }));
+      return;
+    }
+    dispatch({ type: 'partner', value: null });
+  }, []);
 
   const connectPartner = useCallback<Api['connectPartner']>(
-    (raw) => {
-      const code = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (code.length !== 6) return 'invalid';
-      const formatted = `${code.slice(0, 3)}-${code.slice(3)}`;
-      if (formatted === state.me.code) return 'self';
-      // 2단계에서 서버로 코드 주인을 찾고, 이미 파트너가 있으면 막아요. 지금은 체험용 상대로 연결해요.
-      dispatch({ type: 'partner', value: { nickname: '민지', code: formatted } });
+    async (raw) => {
+      const code = normalizeCode(raw);
+      if (!code) return 'invalid';
+      if (code === state.me.code) return 'self';
+      const me = uidRef.current;
+      if (cloud && me) {
+        try {
+          const { result, partner } = await cloud.connect(me, code);
+          if (partner) {
+            setCloudMe((prev) => (prev ? { ...prev, partnerUid: partner.uid } : prev));
+            setCloudPartner(partner);
+          }
+          return result;
+        } catch (e) {
+          console.warn('[quest] connect', e);
+          return 'error';
+        }
+      }
+      // 체험 모드: 체험용 상대로 연결해요.
+      dispatch({ type: 'partner', value: { nickname: '민지', code } });
       return 'ok';
     },
     [state.me.code],

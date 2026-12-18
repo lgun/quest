@@ -54,7 +54,10 @@ function EventView({ event, onDone }: { event: QuestEvent; onDone: () => void })
   if (!quest) return null;
   const arrive = event.kind === 'arrive';
   const fromPartner = quest.from === 'partner';
-  const meta = [elapsedLabel(quest), `보낸 사람 ${nameOf(state, quest.from)}`].filter(Boolean) as string[];
+  const meta = [
+    elapsedLabel(quest),
+    event.by === 'partner' ? `${josa(nameOf(state, 'partner'), '이', '가')} 완료` : `보낸 사람 ${nameOf(state, quest.from)}`,
+  ].filter(Boolean) as string[];
 
   return (
     <Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>

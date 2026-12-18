@@ -1,0 +1,89 @@
+rules_version = '2';
+
+// Quest 앱 보안 규칙.
+// Firebase 콘솔 > Firestore Database > 규칙 에 그대로 붙여 넣고 "게시"를 누르세요.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function changedOnly(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+    function partnerOf(uid) { return get(/databases/$(database)/documents/users/$(uid)).data.partnerUid; }
+
+    // 코드 → 사람 찾기. 한 번 만들면 바뀌지 않아요.
+    match /codes/{code} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == me()
+        && code.matches('^[A-Z0-9]{3}-[A-Z0-9]{3}$');
+      allow delete: if signedIn() && resource.data.uid == me();
+    }
+
+    match /users/{uid} {
+      // 닉네임·코드·파트너만 들어 있어서, 로그인한 사람은 읽을 수 있어요 (연결할 때 필요).
+      allow read: if signedIn();
+      allow delete: if signedIn() && uid == me();
+
+      // 처음 만들 때: 내 문서, 파트너 없음, 내 코드 문서와 함께.
+      allow create: if signedIn() && uid == me()
+        && request.resource.data.keys().hasOnly(['nickname', 'code', 'partnerUid', 'createdAt'])
+        && request.resource.data.partnerUid == null
+        && request.resource.data.nickname is string
+        && request.resource.data.nickname.size() <= 20
+        && getAfter(/databases/$(database)/documents/codes/$(request.resource.data.code)).data.uid == me();
+
+      // 내 문서: 닉네임 바꾸기
+      allow update: if signedIn() && uid == me()
+        && changedOnly(['nickname'])
+        && request.resource.data.nickname is string
+        && request.resource.data.nickname.size() <= 20;
+
+      // 연결: 양쪽이 서로를 가리키게 같은 거래 안에서만 바꿀 수 있어요.
+      allow update: if signedIn()
+        && changedOnly(['partnerUid'])
+        && (
+          // 내 문서에 상대를 적을 때: 상대 문서도 같은 거래에서 나를 가리켜야 해요.
+          (uid == me()
+            && request.resource.data.partnerUid != null
+            && getAfter(/databases/$(database)/documents/users/$(request.resource.data.partnerUid)).data.partnerUid == me())
+          // 상대 문서에 나를 적을 때: 상대가 비어 있었어야 해요.
+          || (uid != me()
+            && resource.data.partnerUid == null
+            && request.resource.data.partnerUid == me()
+            && getAfter(/databases/$(database)/documents/users/$(me())).data.partnerUid == uid)
+          // 끊기: 내 쪽은 언제든, 상대 쪽은 나를 가리키고 있을 때만.
+          || (request.resource.data.partnerUid == null
+            && (uid == me() || resource.data.partnerUid == me()))
+        );
+    }
+
+    match /quests/{id} {
+      allow read: if signedIn() && me() in resource.data.members;
+
+      // 나에게 쓰거나, 지금 파트너에게만 보낼 수 있어요.
+      allow create: if signedIn()
+        && request.resource.data.fromUid == me()
+        && request.resource.data.completedAt == null
+        && request.resource.data.title is string && request.resource.data.title.size() <= 40
+        && request.resource.data.objective is string && request.resource.data.objective.size() <= 120
+        && (
+          (request.resource.data.toUid == me() && request.resource.data.members == [me()])
+          || (request.resource.data.toUid == partnerOf(me())
+            && request.resource.data.members == [me(), request.resource.data.toUid])
+        );
+
+      // 지우기는 보낸 사람만.
+      allow delete: if signedIn() && resource.data.fromUid == me();
+
+      // 완료는 받은 사람만, 한 번만.
+      allow update: if signedIn()
+        && resource.data.toUid == me()
+        && resource.data.completedAt == null
+        && changedOnly(['completedAt'])
+        && request.resource.data.completedAt is int;
+    }
+  }
+}
