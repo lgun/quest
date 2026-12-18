@@ -2,7 +2,7 @@
   "expo": {
     "name": "Quest",
     "slug": "quest",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0D0D0F",

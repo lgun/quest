@@ -154,9 +154,9 @@ export function MapScreen({
               onPress={() => setReacting((v) => !v)}
               accessibilityRole="button"
               accessibilityLabel={reacting ? '이모티콘 접기' : '이모티콘 보내기'}
-              style={({ pressed }) => [styles.locate, reacting && styles.reactionOpen, pressed && { opacity: 0.75 }]}
+              style={({ pressed }) => [styles.locate, pressed && { opacity: 0.75 }]}
             >
-              {reacting ? <Text style={[display(16, 0), { color: '#000' }]}>✕</Text> : <Text style={styles.emoji}>🙂</Text>}
+              {reacting ? <Text style={[display(16, 0), { color: colors.goal }]}>✕</Text> : <Text style={styles.emoji}>🙂</Text>}
             </Pressable>
           )}
           <Pressable
@@ -189,19 +189,19 @@ export function MapScreen({
         </View>
         {tracked && waitingConfirm(tracked) ? (
           // 내가 "다 했어요"를 눌렀고, 보낸 사람이 확인해야 끝나요.
-          <View style={[styles.complete, styles.waiting]}>
-            <Text style={display(13, 0.12)}>확인 대기</Text>
+          <View style={styles.complete}>
+            <Text style={[display(13, 0.12), { opacity: 0.6 }]}>확인 대기</Text>
           </View>
         ) : tracked ? (
           <Pressable
             onPress={() => (canReport(tracked) ? reportQuest(tracked.id) : completeQuest(tracked.id))}
             style={({ pressed }) => [styles.complete, pressed && { opacity: 0.75 }]}
           >
-            <Text style={[display(13, 0.12), { color: '#000' }]}>{canReport(tracked) ? '다 했어요' : '완료 ✓'}</Text>
+            <Text style={[display(13, 0.12), { color: colors.goal }]}>{canReport(tracked) ? '다 했어요' : '완료 ✓'}</Text>
           </Pressable>
         ) : (
           <Pressable onPress={onCreate} style={({ pressed }) => [styles.complete, pressed && { opacity: 0.75 }]}>
-            <Text style={[display(13, 0.12), { color: '#000' }]}>퀘스트 쓰기</Text>
+            <Text style={[display(13, 0.12), { color: colors.goal }]}>퀘스트 쓰기</Text>
           </Pressable>
         )}
       </View>
@@ -230,9 +230,8 @@ const styles = StyleSheet.create({
   corner: { flexDirection: 'row', gap: 2 },
   reactions: { position: 'absolute', left: 16, gap: 2 },
   reactionPressed: { backgroundColor: colors.faint },
-  reactionOpen: { backgroundColor: '#fff' },
   emoji: { fontSize: 20, lineHeight: 26, color: colors.text },
   placeText: { flex: 1, paddingBottom: 2 },
-  complete: { backgroundColor: '#fff', paddingVertical: 11, paddingHorizontal: 16 },
-  waiting: { backgroundColor: colors.hud },
+  // 지도 위 버튼은 흰 반전 대신 HUD 배경 + 노란 글씨 (지도의 목표 표시와 같은 색)
+  complete: { backgroundColor: colors.hud, paddingVertical: 11, paddingHorizontal: 16 },
 });
