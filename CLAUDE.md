@@ -56,6 +56,7 @@ src/screens/                    MapScreen, QuestsScreen, CreateScreen, SettingsS
 firestore.rules                 보안 규칙 (콘솔에 붙여 넣어 게시)
 app.config.js                   google-services.json 과 EAS 프로젝트 ID 를 있을 때만 덧붙임
 scripts/                        실제 서버 대상 규칙 시험
+assets/                         앱 아이콘 (지도 위 파란 화살표 → 노란 점선 → 노란 목표 원), 알림 아이콘
 docs/screens/                   화면 시안 캡처
 ```
 

@@ -11,18 +11,25 @@
       "bundleIdentifier": "com.lgun.quest"
     },
     "android": {
-      "package": "com.lgun.quest"
+      "package": "com.lgun.quest",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-foreground.png",
+        "backgroundImage": "./assets/adaptive-background.png",
+        "monochromeImage": "./assets/adaptive-monochrome.png"
+      }
     },
     "web": {
       "output": "single",
-      "bundler": "metro"
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png"
     },
     "plugins": [
       "expo-status-bar",
       [
         "expo-notifications",
         {
-          "color": "#F2C230"
+          "color": "#F2C230",
+          "icon": "./assets/notification-icon.png"
         }
       ],
       [
@@ -36,6 +43,7 @@
       "eas": {
         "projectId": "b0ac8f3c-5c69-4229-ad6b-2f933be9b801"
       }
-    }
+    },
+    "icon": "./assets/icon.png"
   }
 }
