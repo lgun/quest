@@ -13,8 +13,7 @@
 
 ## 사용자가 할 일
 
-1. **보안 규칙 다시 게시 (12-18 바뀜):** "완료시킬 사람 고르기"가 들어가서 `firestore.rules` 가 바뀌었어요. 전체를 Firebase 콘솔 > Firestore Database > 규칙에 붙여 넣고 게시해야 해요.
-   게시 전에는 "내가 확인"으로 보낸 퀘스트의 "다 했어요"·"완료 확인"이 막혀요 (보통 퀘스트는 그대로 돼요). 게시 후 `node scripts/cloudtest.mjs` 31개가 모두 통과해야 해요.
+1. ~~**보안 규칙 게시**~~ 완료. "완료시킬 사람 고르기" 규칙까지 게시됐어요 (12-18, `cloudtest` 30개 모두 통과).
 2. ~~**첫 안드로이드 빌드**~~ 완료 (12-18). 서명 키(keystore)는 Expo 가 만들어 보관해요. 다시 만들 때는 `npx eas-cli build -p android --profile preview --non-interactive --no-wait`.
    지도(`react-native-webview`)와 위치(`expo-location`)가 들어간 빌드예요.
 3. ~~**FCM V1 키 올리기**~~ 사용자가 expo.dev Credentials 에 올렸어요 (12-18). 알림이 실제로 오는지는 아직 못 봤어요.
