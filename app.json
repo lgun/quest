@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Quest",
+    "slug": "quest",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0D0D0F",
+    "ios": { "supportsTablet": false },
+    "android": { "edgeToEdgeEnabled": true },
+    "web": { "output": "single", "bundler": "metro" },
+    "plugins": ["expo-status-bar"]
+  }
+}
