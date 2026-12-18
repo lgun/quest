@@ -11,7 +11,6 @@
       "bundleIdentifier": "com.lgun.quest"
     },
     "android": {
-      "edgeToEdgeEnabled": true,
       "package": "com.lgun.quest"
     },
     "web": {
@@ -26,6 +25,11 @@
           "color": "#F2C230"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "b0ac8f3c-5c69-4229-ad6b-2f933be9b801"
+      }
+    }
   }
 }
