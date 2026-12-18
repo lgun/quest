@@ -13,9 +13,7 @@
 
 ## 사용자가 콘솔에서 할 일 (아직 안 됨)
 
-1. **보안 규칙 게시:** `firestore.rules` 전체를 Firebase 콘솔 > Firestore Database > 규칙에 붙여 넣고 게시.
-   12-18 05:27 확인 때까지 예전 규칙이라 `users/{uid}/private/push` 쓰기가 막혀 있어요 (알림 설정이 저장 안 됨).
-   게시 후 `node scripts/pushtest.mjs` 로 확인해요.
+1. ~~**보안 규칙 게시**~~ 완료. 12-18 05:51 에 `pushtest` 13개, `cloudtest` 21개 모두 통과했어요.
 2. **첫 안드로이드 빌드:** 컴퓨터에서 `npx eas-cli login` → `npx eas-cli build -p android --profile preview`.
    keystore 를 만들지 물으면 **Y** (Expo 가 만들어서 보관). expo.dev 웹의 "Choose Android upload keystore" 화면은 기존 키를 올리는 곳이라 쓰지 않아요.
    웹에서 GitHub 로 빌드하는 기능은 이 첫 빌드가 성공한 뒤에 쓸 수 있어요.

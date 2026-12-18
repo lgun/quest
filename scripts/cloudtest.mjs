@@ -1,9 +1,10 @@
 // Two-user test against the real Firestore project, mirroring src/firebase/cloud.ts. Cleans up after itself.
 import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 const require = createRequire(new URL('../package.json', import.meta.url));
-const { initializeApp, deleteApp } = await import(require.resolve('firebase/app'));
-const { getAuth, signInAnonymously, deleteUser } = await import(require.resolve('firebase/auth'));
-const F = await import(require.resolve('firebase/firestore'));
+const { initializeApp, deleteApp } = await import(pathToFileURL(require.resolve('firebase/app')).href);
+const { getAuth, signInAnonymously, deleteUser } = await import(pathToFileURL(require.resolve('firebase/auth')).href);
+const F = await import(pathToFileURL(require.resolve('firebase/firestore')).href);
 const { doc, collection, addDoc, updateDoc, deleteDoc, getDoc, runTransaction, serverTimestamp, onSnapshot, query, where, getDocs } = F;
 
 const config = {
