@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 
-import { FakeMap } from '../components/FakeMap';
+import { GameMap, GameMapHandle } from '../components/GameMap';
 import { Objective } from '../components/Objective';
-import { distanceFromMe, placeById, Quest, useQuests } from '../store';
+import { placeLabel } from '../geo';
+import { Quest, useQuests } from '../store';
 import { body, colors, display, onMapShadow, SUBTITLE_BOTTOM } from '../theme';
 
 const isToday = (t?: number) => !!t && new Date(t).toDateString() === new Date().toDateString();
@@ -18,28 +20,40 @@ export function MapScreen({
   onSelect,
   onOpenMenu,
   onCreate,
+  hidden,
 }: {
+  /** 메뉴에 가려져 있을 때: 화면 읽기 프로그램이 지도 화면을 읽지 않게 해요 */
+  hidden?: boolean;
   selectedId?: string;
   onSelect: (id: string) => void;
   onOpenMenu: () => void;
   onCreate: () => void;
 }) {
-  const { state, completeQuest } = useQuests();
+  const { state, here, locationStatus, retryLocation, completeQuest } = useQuests();
+  const map = useRef<GameMapHandle>(null);
   const insets = useSafeAreaInsets();
 
   const mine = state.quests.filter((q) => q.to === 'me');
   const active = mine.filter((q) => !q.completedAt).sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity));
   const doneToday = mine.filter((q) => isToday(q.completedAt)).slice(0, 2);
   const tracked: Quest | undefined = active.find((q) => q.id === selectedId) ?? active[0];
-  const place = placeById(tracked?.placeId);
+  const place = tracked?.place;
 
-  const goals = active
-    .map((q) => ({ id: q.id, place: placeById(q.placeId) }))
-    .filter((g): g is { id: string; place: NonNullable<typeof g.place> } => !!g.place);
+  const goals = active.flatMap((q) => (q.place ? [{ id: q.id, place: q.place }] : []));
+  // 가장자리 HUD 가 가리는 만큼 비워 두고, 그 안에 나와 목표가 함께 보이게 맞춰요.
+  const padding = { top: insets.top + 64, right: 56, bottom: insets.bottom + 168, left: 56 };
 
   return (
-    <View style={styles.root}>
-      <FakeMap goals={goals} selectedId={tracked?.id} onSelect={onSelect} />
+    <View style={styles.root} aria-hidden={hidden} pointerEvents={hidden ? 'none' : 'auto'}>
+      <GameMap
+        ref={map}
+        goals={goals}
+        selectedId={tracked?.id}
+        onSelect={onSelect}
+        here={here}
+        padding={padding}
+        safeBottom={insets.bottom}
+      />
 
       {/* 왼쪽 위: 일시정지 메뉴 열기 */}
       <Pressable onPress={onOpenMenu} hitSlop={12} style={[styles.menu, { top: insets.top + 14 }]}>
@@ -85,14 +99,30 @@ export function MapScreen({
         )}
       </View>
 
-      {/* 아래: 미니맵 · 장소 · 완료 */}
-      <View style={[styles.bottom, { bottom: insets.bottom + 16 }]}>
-        <View style={styles.mini}>
-          <FakeMap goals={goals} selectedId={tracked?.id} mini />
+      {/* 아래: 내 위치 · 장소 · 완료 */}
+      <View style={[styles.bottom, { bottom: insets.bottom + 28 }]}>
+        <Pressable
+          onPress={() => (here ? map.current?.centerOnMe() : retryLocation())}
+          accessibilityRole="button"
+          accessibilityLabel={here ? '내 위치로 지도 옮기기' : '내 위치 켜기'}
+          style={({ pressed }) => [styles.locate, pressed && { opacity: 0.75 }]}
+        >
+          <Svg width={20} height={20} viewBox="-13 -13 26 26" opacity={here ? 1 : 0.4}>
+            <Path d="M0 -11 L8 8 L0 3 L-8 8 Z" fill={here ? colors.me : 'none'} stroke="#fff" strokeWidth={1.5} strokeLinejoin="round" />
+          </Svg>
+        </Pressable>
+        <View style={styles.placeText}>
+          {!!(place || tracked) && (
+            <Text numberOfLines={1} style={[body(13), onMapShadow, { opacity: 0.9 }]}>
+              {place ? placeLabel(place, here) : '장소 없음'}
+            </Text>
+          )}
+          {locationStatus !== 'on' && (
+            <Text numberOfLines={1} style={[body(11), onMapShadow, { opacity: 0.6 }]}>
+              {locationStatus === 'asking' ? '내 위치 찾는 중…' : '내 위치 꺼짐 · 화살표를 눌러 켜기'}
+            </Text>
+          )}
         </View>
-        <Text numberOfLines={2} style={[body(12), onMapShadow, styles.placeText]}>
-          {place ? `${place.name} · ${distanceFromMe(place)}m` : tracked ? '장소 없음' : ''}
-        </Text>
         {tracked ? (
           <Pressable
             onPress={() => completeQuest(tracked.id)}
@@ -127,7 +157,7 @@ const styles = StyleSheet.create({
   objDone: { flex: 1, opacity: 0.5, textDecorationLine: 'line-through' },
   subtitle: { position: 'absolute', left: 24, right: 24 },
   bottom: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
-  mini: { width: 104, height: 70, borderWidth: 2, borderColor: 'rgba(255,255,255,0.85)', overflow: 'hidden' },
-  placeText: { flex: 1, opacity: 0.9, paddingBottom: 2 },
+  locate: { width: 44, height: 44, backgroundColor: colors.hud, alignItems: 'center', justifyContent: 'center' },
+  placeText: { flex: 1, paddingBottom: 2 },
   complete: { backgroundColor: '#fff', paddingVertical: 11, paddingHorizontal: 16 },
 });

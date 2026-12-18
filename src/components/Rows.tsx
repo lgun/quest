@@ -17,41 +17,52 @@ export function Row({
   labelStyle?: TextStyle;
   style?: ViewStyle;
 }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={!onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed, style]}
-    >
+  const content = (
+    <>
       <Text style={[styles.label, labelStyle]}>{label}</Text>
       <View style={styles.value}>{children}</View>
+    </>
+  );
+  // 누를 수 없는 줄은 그냥 View 로. (비활성 버튼으로 두면 안의 입력 칸까지 "사용 안 함"으로 읽혀요.)
+  if (!onPress) return <View style={[styles.row, style]}>{content}</View>;
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.row, pressed && styles.pressed, style]}>
+      {content}
     </Pressable>
   );
 }
 
 /** 토글 대신 게임 옵션처럼 ‹ 켜짐 › 좌우 선택 */
+export const rowStyles = { arrow: { color: colors.muted, fontSize: 20, lineHeight: 22, paddingHorizontal: 2 } } as const;
+
 export function Cycle<T>({
   label,
   options,
   value,
   onChange,
   render,
+  valueStyle,
+  disabled,
 }: {
   label: string;
   options: readonly T[];
   value: T;
   onChange: (v: T) => void;
   render: (v: T) => string;
+  /** 값 글자 모양 (예: 대상이 상대면 분홍) */
+  valueStyle?: TextStyle;
+  /** 지금은 바꿔도 소용없는 줄: 흐리게 보이고 눌리지 않아요 */
+  disabled?: boolean;
 }) {
   const i = Math.max(0, options.indexOf(value));
   const step = (d: number) => onChange(options[(i + d + options.length) % options.length]);
   return (
-    <Row label={label} onPress={() => step(1)}>
-      <Pressable onPress={() => step(-1)} hitSlop={10}>
+    <Row label={label} onPress={disabled ? undefined : () => step(1)} style={disabled ? styles.off : undefined}>
+      <Pressable onPress={() => step(-1)} hitSlop={10} disabled={disabled}>
         <Text style={styles.arrow}>‹</Text>
       </Pressable>
-      <Text style={styles.cycleValue}>{render(options[i])}</Text>
-      <Pressable onPress={() => step(1)} hitSlop={10}>
+      <Text style={[styles.cycleValue, valueStyle]}>{render(options[i])}</Text>
+      <Pressable onPress={() => step(1)} hitSlop={10} disabled={disabled}>
         <Text style={styles.arrow}>›</Text>
       </Pressable>
     </Row>
@@ -107,6 +118,7 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   pressed: { backgroundColor: 'rgba(255,255,255,0.06)' },
+  off: { opacity: 0.4 },
   label: { color: colors.text, fontSize: 15, flexShrink: 0 },
   value: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 },
   arrow: { color: colors.muted, fontSize: 20, lineHeight: 22, paddingHorizontal: 2 },

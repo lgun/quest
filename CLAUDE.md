@@ -11,6 +11,9 @@
 - Expo SDK 58, React Native 0.88, React 19, TypeScript (strict)
 - Firebase JS SDK 13: 익명 로그인 + Firestore (프로젝트 `quest-8bb59`)
 - 알림: `expo-notifications` + Expo 푸시 서비스 (Cloud Functions 없음, Firebase 유료 요금제 불필요)
+- 지도: MapLibre GL JS + OpenFreeMap (OpenStreetMap 자료, 키·요금 없음) 을 `react-native-webview` 안에서 그려요. 카카오맵·구글 지도는 한국에서 어두운 색과 가게 이름 숨기기가 안 돼서 쓰지 않아요.
+- 장소 검색: 카카오 로컬 검색 (JavaScript 키만 씀, REST 키는 쓰지 않음). 카카오 콘솔의 JavaScript SDK 도메인에 `http://localhost:8081`(웹 확인용), `https://localhost`(폰 앱용) 이 등록돼 있어요.
+- 위치: `expo-location` (앱을 볼 때만, 내 위치는 서버에 올리지 않음)
 - 빌드: EAS (Expo 프로젝트 ID는 `app.json` 의 `extra.eas.projectId`), 안드로이드 패키지 `com.lgun.quest`
 - 대상 기기: 안드로이드 두 대 (아이폰 없음)
 
@@ -27,6 +30,7 @@ npx eas-cli build -p android --profile preview      # 설치용 APK (eas.json)
 
 - 새 패키지는 `npx expo install <이름>` 으로 SDK에 맞는 버전을 받아요.
 - 서버 규칙 시험: `node scripts/cloudtest.mjs` (연결·퀘스트 21개 항목), `node scripts/pushtest.mjs` (알림 설정 규칙). 둘 다 실제 서버에 익명 계정을 만들고 끝나면 지워요. `node scripts/listleft.mjs` 는 남은 시험 데이터를 보여줘요.
+- 화면만 볼 때는 `EXPO_PUBLIC_FIREBASE_API_KEY= npx expo start --web` (체험 모드)로 띄워요. 그냥 띄우면 실제 서버에 익명 계정이 하나씩 생겨요.
 - 시험 빌드에서 계정을 지우려면 `EXPO_PUBLIC_QA=1` 로 빌드하면 브라우저 콘솔에 `__questQA.deleteAccount()` 가 생겨요. 일반 빌드에는 들어가지 않아요.
 
 ## 구조
@@ -35,12 +39,18 @@ npx eas-cli build -p android --profile preview      # 설치용 APK (eas.json)
 App.tsx                         지도 ↔ 일시정지 메뉴(퀘스트·작성·설정) 전환, 도착·완료 장면
 src/theme.ts                    색·글자·움직임 값 (디자인 값은 전부 여기)
 src/store.tsx                   상태: 서버 모드(Firebase) / 체험 모드(기기 안에만), 이벤트 큐, 알림 보내기
+src/geo.ts                      장소(Place)·거리 계산
+src/location.ts                 내 위치 따라가기 (허용 상태, 다시 묻기)
+src/map/config.ts               지도 타일 주소, 카카오 JavaScript 키, 폰에서 쓰는 페이지 주소
+src/map/mapPage.ts              지도 페이지 HTML (지도 모양·마커·점선), 앱과 주고받는 메시지
+src/map/searchPage.ts           보이지 않는 장소 검색 페이지 HTML (카카오)
+src/map/Frame(.web).tsx         페이지를 띄우는 틀: 폰은 WebView, 웹은 iframe (public/map-frame.html)
 src/firebase/config.ts          Firebase 웹 설정 (공개 식별자, EXPO_PUBLIC_FIREBASE_* 로 덮어쓰기 가능)
 src/firebase/auth(.native).ts   웹/폰 로그인 유지 방식
 src/firebase/cloud.ts           Firestore 읽기·쓰기, 연결/끊기 트랜잭션, 알림 설정 저장
 src/push/register(.native).ts   알림 허용 + Expo 푸시 주소 받기 (웹은 아무것도 안 함)
 src/push/send.ts                상대 주소로 Expo 푸시 서비스 호출
-src/components/                 Objective(하단 자막), MenuTabs, Rows(행·‹ › 선택), Band, EventOverlay, FakeMap
+src/components/                 Objective(하단 자막), MenuTabs, Rows(행·‹ › 선택), Band, EventOverlay, GameMap(지도), PlacePicker(장소 검색)
 src/screens/                    MapScreen, QuestsScreen, CreateScreen, SettingsScreen
 firestore.rules                 보안 규칙 (콘솔에 붙여 넣어 게시)
 app.config.js                   google-services.json 과 EAS 프로젝트 ID 를 있을 때만 덧붙임
@@ -54,7 +64,7 @@ docs/screens/                   화면 시안 캡처
 users/{uid}               { nickname, code, partnerUid | null, createdAt }
 codes/{code}              { uid }                     코드 ABC-123 형식, 코드로 사람 찾기
 quests/{id}               { members[], fromUid, toUid, title, objective, highlights[],
-                            placeId | null, due | null, createdAt(ms), completedAt | null }
+                            place { name, lat, lng, address? } | null, due | null, createdAt(ms), completedAt | null }
 users/{uid}/private/push  { token | null, quest, complete, updatedAt }   나와 파트너만 읽음
 ```
 
@@ -68,11 +78,14 @@ users/{uid}/private/push  { token | null, quest, complete, updatedAt }   나와 
 - 지도가 주인공이에요. UI는 가장자리에만 두고, 화면 중앙은 퀘스트 도착·완료 연출 때만 써요.
 - 검은 반투명 패널(`colors.hud`) + 흰 글씨. **모서리 0**, 테두리·그림자 대신 여백과 명암.
 - 색은 의미로만: 노랑 `#F2C230` 목표, 파랑 `#4AA8FF` 나, 분홍 `#FF4F8B` 상대, 초록 `#3ECF6E` 완료. 그 밖에는 흑백.
+- 지도에는 땅·물·공원·건물·길과 옅은 길 이름·역 이름만 그려요. 가게 이름은 그리지 않아요. 모양은 `src/map/mapPage.ts` 의 `style`, 색은 `theme.ts` 의 `map*`.
+- 지도 왼쪽 아래 출처 글자(OpenFreeMap · OpenStreetMap)는 지우면 안 돼요 (이용 조건).
 - 지금 목표는 영화 자막처럼 하단 중앙 한 줄(`SUBTITLE_BOTTOM`), 핵심 단어만 노란색.
 - 도착·완료 연출: 0.3초 페이드인, 2.5초 유지, 0.4초 페이드아웃 (`timing`). 누르면 바로 넘어가요.
-- 선택된 항목은 흰 배경 + 검정 글씨로 반전. 켜기/끄기는 토글 대신 `‹ 켜짐 ›` 좌우 선택. 탭 전환은 애니메이션 없이 즉시.
+- 선택된 항목은 흰 배경 + 검정 글씨로 반전. 켜기/끄기와 고르기는 토글 대신 `‹ 켜짐 ›` 좌우 선택 (대상·마감 날짜도). 탭 전환은 애니메이션 없이 즉시.
 - 제목·탭은 `display()` (굵은 좁은 고딕, 넓은 자간), 본문은 `body()`. 지도 위 글자에는 `onMapShadow`.
 - 새 색이나 값은 화면에 직접 쓰지 말고 `src/theme.ts` 에 추가해서 써요.
+- 지도와 메뉴는 늘 띄워 두고 숨기기만 해요 (`App.tsx`). 지도를 다시 불러오지 않고, 쓰던 퀘스트가 탭을 옮겨도 남게요.
 - 화면을 바꾸면 웹으로 띄워 캡처해 보고, 글자가 세로로 꺾이거나(라벨에 `flexShrink: 0`) 연출이 자막과 겹치지 않는지 확인해요.
 
 ## 지켜야 할 것

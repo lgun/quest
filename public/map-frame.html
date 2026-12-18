@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"></head><body style="margin:0;background:#1C1F22">
+<script>
+// 웹에서만 써요. 앱 주소(http://localhost:8081)로 지도·장소 검색 페이지를 띄우려고, 앱이 보내 주는 HTML 을 이 자리에 그대로 써요.
+// (srcdoc·blob 주소로 띄우면 카카오 장소 검색이 "등록되지 않은 주소"로 막혀요.)
+addEventListener('message', function take(e) {
+  if (e.source !== parent || !e.data || typeof e.data.__page !== 'string') return;
+  removeEventListener('message', take);
+  document.open();
+  document.write(e.data.__page);
+  document.close();
+});
+parent.postMessage(JSON.stringify({ type: 'shell' }), '*');
+</script>
+</body></html>

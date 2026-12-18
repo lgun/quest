@@ -24,6 +24,12 @@
         {
           "color": "#F2C230"
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "지도에 내 위치와 목표까지 거리를 보여 주려고 위치를 써요."
+        }
       ]
     ],
     "extra": {

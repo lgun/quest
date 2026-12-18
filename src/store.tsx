@@ -2,6 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { cloudEnabled } from './firebase/config';
+import type { Here, Place } from './geo';
+import { LocationStatus, useHere } from './location';
 import { registerForPush, setForegroundHandler } from './push/register';
 import { sendPush } from './push/send';
 
@@ -13,21 +15,13 @@ import { sendPush } from './push/send';
 
 export type Who = 'me' | 'partner';
 
-export type Place = {
-  id: string;
-  name: string;
-  /** 시안 지도 위 위치 (0~1) */
-  x: number;
-  y: number;
-};
-
 export type Quest = {
   id: string;
   title: string;
   /** 목표 문장. 단어(띄어쓰기 단위)로 나눠 highlights 의 단어만 노란색 */
   objective: string;
   highlights: number[];
-  placeId?: string;
+  place?: Place;
   due?: number;
   from: Who;
   to: Who;
@@ -53,28 +47,15 @@ export type State = {
   events: QuestEvent[];
 };
 
-export const PLACES: Place[] = [
-  { id: 'store', name: '역삼 편의점', x: 0.7, y: 0.36 },
-  { id: 'laundry', name: '동네 세탁소', x: 0.24, y: 0.22 },
-  { id: 'gym', name: '헬스장', x: 0.82, y: 0.7 },
-  { id: 'post', name: '우체국', x: 0.18, y: 0.58 },
-  { id: 'bakery', name: '모퉁이 빵집', x: 0.5, y: 0.14 },
-  { id: 'mart', name: '큰길 마트', x: 0.56, y: 0.83 },
-];
-
-/** 시안 지도 위 나·상대 위치 */
-export const ME_POS = { x: 0.38, y: 0.64 };
-export const PARTNER_POS = { x: 0.16, y: 0.46 };
-/** 시안 지도 한 변 ≈ 900m 로 계산 */
-const MAP_METERS = 900;
-
-export const placeById = (id?: string) => PLACES.find((p) => p.id === id);
-
-export const distanceFromMe = (place: Place) => {
-  const dx = place.x - ME_POS.x;
-  const dy = place.y - ME_POS.y;
-  return Math.round((Math.sqrt(dx * dx + dy * dy) * MAP_METERS) / 10) * 10;
-};
+/** 체험 모드용 장소 (역삼역 근처) */
+const DEMO = {
+  store: { name: '역삼 편의점', lat: 37.5013, lng: 127.0389 },
+  laundry: { name: '동네 세탁소', lat: 37.5031, lng: 127.0342 },
+  gym: { name: '헬스장', lat: 37.4986, lng: 127.0398 },
+  post: { name: '역삼동 우체국', lat: 37.4997, lng: 127.0331 },
+  bakery: { name: '모퉁이 빵집', lat: 37.5038, lng: 127.0371 },
+  mart: { name: '큰길 마트', lat: 37.4977, lng: 127.0362 },
+} satisfies Record<string, Place>;
 
 export const words = (s: string) => s.split(/\s+/).filter(Boolean);
 
@@ -107,7 +88,7 @@ const seed = (): State => {
         title: '아이스크림 원정',
         objective: '편의점에 가서 초코 아이스크림 사오기',
         highlights: [2, 3],
-        placeId: 'store',
+        place: DEMO.store,
         due: today(21),
         from: 'partner',
         to: 'me',
@@ -128,7 +109,7 @@ const seed = (): State => {
         title: '헬스장 가기',
         objective: '헬스장에서 하체 운동 40분',
         highlights: [1, 3],
-        placeId: 'gym',
+        place: DEMO.gym,
         from: 'me',
         to: 'me',
         createdAt: now - 1000 * 60 * 200,
@@ -138,7 +119,7 @@ const seed = (): State => {
         title: '택배 보내기',
         objective: '우체국에서 엄마께 상자 부치기',
         highlights: [2],
-        placeId: 'post',
+        place: DEMO.post,
         from: 'me',
         to: 'partner',
         createdAt: now - 1000 * 60 * 300,
@@ -149,9 +130,9 @@ const seed = (): State => {
 
 /** 체험용: 상대가 보낸 것처럼 들어오는 퀘스트 */
 const DEMO_INCOMING: Omit<Quest, 'id' | 'from' | 'to' | 'createdAt'>[] = [
-  { title: '빵 공수 작전', objective: '모퉁이 빵집에서 소금빵 두 개 사오기', highlights: [2, 3, 4], placeId: 'bakery' },
-  { title: '세탁물 회수', objective: '세탁소에서 겨울 코트 찾아오기', highlights: [1, 2], placeId: 'laundry' },
-  { title: '장보기 원정', objective: '마트에서 우유랑 계란 사오기', highlights: [1, 2], placeId: 'mart' },
+  { title: '빵 공수 작전', objective: '모퉁이 빵집에서 소금빵 두 개 사오기', highlights: [2, 3, 4], place: DEMO.bakery },
+  { title: '세탁물 회수', objective: '세탁소에서 겨울 코트 찾아오기', highlights: [1, 2], place: DEMO.laundry },
+  { title: '장보기 원정', objective: '마트에서 우유랑 계란 사오기', highlights: [1, 2], place: DEMO.mart },
   { title: '설거지 처리', objective: '저녁 먹고 설거지 끝내기', highlights: [2] },
 ];
 
@@ -206,7 +187,12 @@ export type ConnectResult = 'ok' | 'invalid' | 'self' | 'notfound' | 'taken' | '
 
 type Api = {
   state: State;
-  createQuest: (q: Pick<Quest, 'title' | 'objective' | 'highlights' | 'placeId' | 'due' | 'to'>) => void;
+  /** 지금 내 위치 (허용하지 않았으면 null) */
+  here: Here | null;
+  locationStatus: LocationStatus;
+  /** 위치 허용을 다시 물어요 */
+  retryLocation: () => void;
+  createQuest: (q: Pick<Quest, 'title' | 'objective' | 'highlights' | 'place' | 'due' | 'to'>) => void;
   completeQuest: (id: string) => void;
   receiveDemoQuest: () => void;
   dismissEvent: () => void;
@@ -247,6 +233,7 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
   nickRef.current = state.me.nickname;
   const [pushToken, setPushToken] = useState<string | null | undefined>(undefined);
   const [signedInUid, setSignedInUid] = useState<string | null>(null);
+  const { here, status: locationStatus, retry: retryLocation } = useHere();
 
   // ── 체험 모드: 이 기기 안에만 저장 ─────────────────────────────
   useEffect(() => {
@@ -392,7 +379,7 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
         title: q.title,
         objective: q.objective,
         highlights: q.highlights,
-        placeId: q.placeId ?? undefined,
+        place: q.place ?? undefined,
         due: q.due ?? undefined,
         from: who(q.fromUid),
         to: who(q.toUid),
@@ -415,7 +402,7 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
           title: q.title,
           objective: q.objective,
           highlights: q.highlights,
-          placeId: q.placeId ?? null,
+          place: q.place ? { name: q.place.name, lat: q.place.lat, lng: q.place.lng, ...(q.place.address ? { address: q.place.address } : {}) } : null,
           due: q.due ?? null,
           createdAt: Date.now(),
         })
@@ -502,6 +489,9 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
   const api = useMemo<Api>(
     () => ({
       state,
+      here,
+      locationStatus,
+      retryLocation,
       createQuest,
       completeQuest,
       receiveDemoQuest,
@@ -511,7 +501,7 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
       disconnectPartner,
       updateSettings,
     }),
-    [state, createQuest, completeQuest, receiveDemoQuest, dismissEvent, setNickname, connectPartner, disconnectPartner, updateSettings],
+    [state, here, locationStatus, retryLocation, createQuest, completeQuest, receiveDemoQuest, dismissEvent, setNickname, connectPartner, disconnectPartner, updateSettings],
   );
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
@@ -542,7 +532,10 @@ export const dueLabel = (due?: number) => {
   const sameDay = d.toDateString() === now.toDateString();
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
-  const day = sameDay ? '오늘' : d.toDateString() === tomorrow.toDateString() ? '내일' : `${d.getMonth() + 1}/${d.getDate()}`;
+  const after = new Date(now);
+  after.setDate(now.getDate() + 2);
+  const on = (x: Date) => d.toDateString() === x.toDateString();
+  const day = sameDay ? '오늘' : on(tomorrow) ? '내일' : on(after) ? '모레' : `${d.getMonth() + 1}/${d.getDate()}`;
   return `${day} ${hm}까지`;
 };
 
