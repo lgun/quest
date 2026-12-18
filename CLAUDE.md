@@ -30,7 +30,7 @@ npx eas-cli build -p android --profile preview      # 설치용 APK (eas.json)
 
 - 새 패키지는 `npx expo install <이름>` 으로 SDK에 맞는 버전을 받아요.
 - 설치용 APK 는 실제 휴대폰용 코드(arm64-v8a)만 넣어요 (`eas.json` 의 `reactNativeArchitectures`). 네 종류를 다 넣으면 73MB, 하나만 넣으면 그 3분의 1쯤이에요. 에뮬레이터(x86)에는 설치되지 않아요.
-- 서버 규칙 시험: `node scripts/cloudtest.mjs` (연결·퀘스트·완료 확인 31개 항목), `node scripts/pushtest.mjs` (알림 설정 규칙). 둘 다 실제 서버에 익명 계정을 만들고 끝나면 지워요. `node scripts/listleft.mjs` 는 남은 시험 데이터를 보여줘요.
+- 서버 규칙 시험: `node scripts/cloudtest.mjs` (연결·퀘스트·완료 확인 30개 항목), `node scripts/pushtest.mjs` (알림 설정 규칙). 둘 다 실제 서버에 익명 계정을 만들고 끝나면 지워요. `node scripts/listleft.mjs` 는 남은 시험 데이터를 보여줘요.
 - 화면만 볼 때는 `EXPO_PUBLIC_FIREBASE_API_KEY= npx expo start --web` (체험 모드)로 띄워요. 그냥 띄우면 실제 서버에 익명 계정이 하나씩 생겨요.
 - 시험 빌드에서 계정을 지우려면 `EXPO_PUBLIC_QA=1` 로 빌드하면 브라우저 콘솔에 `__questQA.deleteAccount()` 가 생겨요. 일반 빌드에는 들어가지 않아요.
 
