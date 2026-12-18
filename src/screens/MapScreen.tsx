@@ -6,7 +6,7 @@ import Svg, { Path } from 'react-native-svg';
 import { GameMap, GameMapHandle } from '../components/GameMap';
 import { Objective } from '../components/Objective';
 import { placeLabel } from '../geo';
-import { Quest, useQuests } from '../store';
+import { canReport, nameOf, Quest, useQuests, waitingConfirm } from '../store';
 import { body, colors, display, onMapShadow, SUBTITLE_BOTTOM } from '../theme';
 
 const isToday = (t?: number) => !!t && new Date(t).toDateString() === new Date().toDateString();
@@ -29,7 +29,7 @@ export function MapScreen({
   onOpenMenu: () => void;
   onCreate: () => void;
 }) {
-  const { state, here, locationStatus, retryLocation, completeQuest } = useQuests();
+  const { state, here, locationStatus, retryLocation, completeQuest, reportQuest } = useQuests();
   const map = useRef<GameMapHandle>(null);
   const insets = useSafeAreaInsets();
 
@@ -117,18 +117,28 @@ export function MapScreen({
               {place ? placeLabel(place, here) : '장소 없음'}
             </Text>
           )}
+          {tracked && waitingConfirm(tracked) && (
+            <Text numberOfLines={1} style={[body(11), onMapShadow, { opacity: 0.6 }]}>
+              {nameOf(state, 'partner')}의 확인을 기다리는 중
+            </Text>
+          )}
           {locationStatus !== 'on' && (
             <Text numberOfLines={1} style={[body(11), onMapShadow, { opacity: 0.6 }]}>
               {locationStatus === 'asking' ? '내 위치 찾는 중…' : '내 위치 꺼짐 · 화살표를 눌러 켜기'}
             </Text>
           )}
         </View>
-        {tracked ? (
+        {tracked && waitingConfirm(tracked) ? (
+          // 내가 "다 했어요"를 눌렀고, 보낸 사람이 확인해야 끝나요.
+          <View style={[styles.complete, styles.waiting]}>
+            <Text style={display(13, 0.12)}>확인 대기</Text>
+          </View>
+        ) : tracked ? (
           <Pressable
-            onPress={() => completeQuest(tracked.id)}
+            onPress={() => (canReport(tracked) ? reportQuest(tracked.id) : completeQuest(tracked.id))}
             style={({ pressed }) => [styles.complete, pressed && { opacity: 0.75 }]}
           >
-            <Text style={[display(13, 0.12), { color: '#000' }]}>완료 ✓</Text>
+            <Text style={[display(13, 0.12), { color: '#000' }]}>{canReport(tracked) ? '다 했어요' : '완료 ✓'}</Text>
           </Pressable>
         ) : (
           <Pressable onPress={onCreate} style={({ pressed }) => [styles.complete, pressed && { opacity: 0.75 }]}>
@@ -160,4 +170,5 @@ const styles = StyleSheet.create({
   locate: { width: 44, height: 44, backgroundColor: colors.hud, alignItems: 'center', justifyContent: 'center' },
   placeText: { flex: 1, paddingBottom: 2 },
   complete: { backgroundColor: '#fff', paddingVertical: 11, paddingHorizontal: 16 },
+  waiting: { backgroundColor: colors.hud },
 });

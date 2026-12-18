@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PlacePicker } from '../components/PlacePicker';
 import { Button, Cycle, Row, rowStyles } from '../components/Rows';
 import { distanceLabel, distanceM, Place } from '../geo';
-import { nameOf, useQuests, Who, words } from '../store';
+import { josa, nameOf, useQuests, Who, words } from '../store';
 import { body, colors } from '../theme';
 
 // ── 마감: 날짜는 ‹ › 로, 시간은 30분씩 ‹ › 로 옮기거나 직접 숫자로 ─────────────
@@ -43,6 +43,8 @@ const dueAt = (day: number, min: number) => {
   return t.getTime();
 };
 
+const COMPLETERS = ['to', 'from'] as const;
+
 /** ⑤ 퀘스트 작성: 입력 칸 대신 게임 설정 화면처럼 한 줄씩 */
 export function CreateScreen({ onSent }: { onSent?: (to: Who) => void }) {
   const { state, here, createQuest } = useQuests();
@@ -58,6 +60,8 @@ export function CreateScreen({ onSent }: { onSent?: (to: Who) => void }) {
   const [day, setDay] = useState<number>(-1);
   const [time, setTime] = useState(21 * 60);
   const [timeText, setTimeText] = useState(timeLabel(21 * 60));
+  /** 누가 완료시키는지: 받은 사람이 직접(to) 또는 내가 확인(from). 상대에게 보낼 때만 골라요. */
+  const [completer, setCompleter] = useState<'to' | 'from'>('to');
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
@@ -97,13 +101,14 @@ export function CreateScreen({ onSent }: { onSent?: (to: Who) => void }) {
   const ready = title.trim().length > 0 && objective.trim().length > 0 && !late;
 
   const send = () => {
-    createQuest({ title: title.trim(), objective: objective.trim(), highlights, place, due, to });
+    createQuest({ title: title.trim(), objective: objective.trim(), highlights, place, due, to, completer: to === 'partner' ? completer : 'to' });
     if (to === 'partner') setNotice(`${nameOf(state, 'partner')}에게 퀘스트를 보냈어요.`);
     setTitle('');
     setObjective('');
     setHighlights([]);
     setPlace(undefined);
     setDay(-1);
+    setCompleter('to');
     onSent?.(to);
   };
 
@@ -198,6 +203,23 @@ export function CreateScreen({ onSent }: { onSent?: (to: Who) => void }) {
           <Text style={[styles.hint, styles.dueHint]}>
             {late ? '이미 지난 시간이에요. 시간을 뒤로 옮겨 주세요.' : '‹ › 는 30분씩 옮겨요. 숫자를 눌러 직접 적어도 돼요.'}
           </Text>
+        )}
+
+        {to === 'partner' && (
+          <>
+            <Cycle
+              label="완료"
+              options={COMPLETERS}
+              value={completer}
+              onChange={setCompleter}
+              render={(c) => (c === 'to' ? `${josa(nameOf(state, 'partner'), '이', '가')} 직접` : '내가 확인')}
+            />
+            <Text style={[styles.hint, styles.dueHint]}>
+              {completer === 'to'
+                ? `${josa(nameOf(state, 'partner'), '이', '가')} 완료를 누르면 바로 끝나요.`
+                : `${josa(nameOf(state, 'partner'), '이', '가')} "다 했어요"를 누르면, 내가 확인해야 끝나요.`}
+            </Text>
+          </>
         )}
       </ScrollView>
 

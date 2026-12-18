@@ -81,6 +81,9 @@ service cloud.firestore {
         && request.resource.data.completedAt == null
         && request.resource.data.title is string && request.resource.data.title.size() <= 40
         && request.resource.data.objective is string && request.resource.data.objective.size() <= 120
+        // 완료시킬 사람: 받은 사람('to', 기본) 또는 보낸 사람('from')
+        && request.resource.data.get('completer', 'to') in ['to', 'from']
+        && request.resource.data.get('reportedAt', null) == null
         && (
           (request.resource.data.toUid == me() && request.resource.data.members == [me()])
           || (request.resource.data.toUid == partnerOf(me())
@@ -90,12 +93,23 @@ service cloud.firestore {
       // 지우기는 보낸 사람만.
       allow delete: if signedIn() && resource.data.fromUid == me();
 
-      // 완료는 받은 사람만, 한 번만.
+      // 완료는 정해 둔 사람만, 한 번만. completer 가 'from' 이면 보낸 사람, 아니면 받은 사람.
+      allow update: if signedIn()
+        && resource.data.completedAt == null
+        && changedOnly(['completedAt'])
+        && request.resource.data.completedAt is int
+        && (resource.data.get('completer', 'to') == 'from'
+          ? resource.data.fromUid == me()
+          : resource.data.toUid == me());
+
+      // "다 했어요" 알리기: 보낸 사람이 확인하는 퀘스트에서, 받은 사람만, 한 번만.
       allow update: if signedIn()
         && resource.data.toUid == me()
         && resource.data.completedAt == null
-        && changedOnly(['completedAt'])
-        && request.resource.data.completedAt is int;
+        && resource.data.get('completer', 'to') == 'from'
+        && resource.data.get('reportedAt', null) == null
+        && changedOnly(['reportedAt'])
+        && request.resource.data.reportedAt is int;
     }
   }
 }

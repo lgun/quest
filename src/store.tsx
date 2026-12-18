@@ -27,7 +27,18 @@ export type Quest = {
   to: Who;
   createdAt: number;
   completedAt?: number;
+  /** 완료시킬 사람: 받은 사람(to, 기본) 또는 보낸 사람(from, 받은 사람이 "다 했어요" 하면 보낸 사람이 확인) */
+  completer?: 'to' | 'from';
+  /** 받은 사람이 "다 했어요"라고 알린 때 */
+  reportedAt?: number;
 };
+
+/** 내가 이 퀘스트를 완료시킬 수 있는지 */
+export const canComplete = (q: Quest) => !q.completedAt && (q.completer === 'from' ? q.from === 'me' : q.to === 'me');
+/** 내가 "다 했어요"라고 알릴 차례인지 (상대가 확인하는 퀘스트를 받은 쪽) */
+export const canReport = (q: Quest) => !q.completedAt && q.completer === 'from' && q.to === 'me' && q.from === 'partner' && !q.reportedAt;
+/** 내가 알렸고 상대의 확인을 기다리는 중인지 */
+export const waitingConfirm = (q: Quest) => !q.completedAt && q.completer === 'from' && q.to === 'me' && q.from === 'partner' && !!q.reportedAt;
 
 export type Person = { nickname: string; code: string };
 
@@ -133,13 +144,14 @@ const DEMO_INCOMING: Omit<Quest, 'id' | 'from' | 'to' | 'createdAt'>[] = [
   { title: '빵 공수 작전', objective: '모퉁이 빵집에서 소금빵 두 개 사오기', highlights: [2, 3, 4], place: DEMO.bakery },
   { title: '세탁물 회수', objective: '세탁소에서 겨울 코트 찾아오기', highlights: [1, 2], place: DEMO.laundry },
   { title: '장보기 원정', objective: '마트에서 우유랑 계란 사오기', highlights: [1, 2], place: DEMO.mart },
-  { title: '설거지 처리', objective: '저녁 먹고 설거지 끝내기', highlights: [2] },
+  { title: '설거지 처리', objective: '저녁 먹고 설거지 끝내기', highlights: [2], completer: 'from' },
 ];
 
 type Action =
   | { type: 'load'; state: State }
   | { type: 'add'; quest: Quest; event?: QuestEvent }
   | { type: 'complete'; id: string; at: number; event: QuestEvent }
+  | { type: 'report'; id: string; at: number }
   | { type: 'event'; event: QuestEvent }
   | { type: 'shiftEvent' }
   | { type: 'nickname'; value: string }
@@ -161,6 +173,8 @@ const reducer = (s: State, a: Action): State => {
         quests: s.quests.map((q) => (q.id === a.id ? { ...q, completedAt: a.at } : q)),
         events: [...s.events, a.event],
       };
+    case 'report':
+      return { ...s, quests: s.quests.map((q) => (q.id === a.id ? { ...q, reportedAt: a.at } : q)) };
     case 'event':
       return { ...s, events: [...s.events, a.event] };
     case 'shiftEvent':
@@ -192,8 +206,10 @@ type Api = {
   locationStatus: LocationStatus;
   /** 위치 허용을 다시 물어요 */
   retryLocation: () => void;
-  createQuest: (q: Pick<Quest, 'title' | 'objective' | 'highlights' | 'place' | 'due' | 'to'>) => void;
+  createQuest: (q: Pick<Quest, 'title' | 'objective' | 'highlights' | 'place' | 'due' | 'to' | 'completer'>) => void;
   completeQuest: (id: string) => void;
+  /** 받은 퀘스트를 "다 했어요"라고 알려요 (완료는 보낸 사람이 확인) */
+  reportQuest: (id: string) => void;
   receiveDemoQuest: () => void;
   dismissEvent: () => void;
   setNickname: (v: string) => void;
@@ -300,8 +316,10 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
             if (first) continue;
             const fromPartner = q.fromUid !== user.uid && q.toUid === user.uid;
             if (c.type === 'added' && fromPartner && !q.completedAt) dispatch({ type: 'event', event: ev('arrive', q.id) });
-            const partnerDid = q.fromUid === user.uid && q.toUid !== user.uid;
-            if (c.type === 'modified' && partnerDid && q.completedAt && !wasDone)
+            // 상대가 완료시킨 퀘스트: 내가 보낸 걸 상대가 끝냈거나, 내가 한 걸 상대가 확인했을 때
+            const shared = q.fromUid !== q.toUid;
+            const completedBy = q.completer === 'from' ? q.fromUid : q.toUid;
+            if (c.type === 'modified' && shared && completedBy !== user.uid && q.completedAt && !wasDone)
               dispatch({ type: 'event', event: ev('complete', q.id, 'partner') });
           }
         },
@@ -385,6 +403,8 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
         to: who(q.toUid),
         createdAt: q.createdAt,
         completedAt: q.completedAt ?? undefined,
+        completer: q.completer,
+        reportedAt: q.reportedAt ?? undefined,
       })),
     });
   }, [rawQuests, partnerUid]);
@@ -405,6 +425,8 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
           place: q.place ? { name: q.place.name, lat: q.place.lat, lng: q.place.lng, ...(q.place.address ? { address: q.place.address } : {}) } : null,
           due: q.due ?? null,
           createdAt: Date.now(),
+          // 나에게 쓴 퀘스트는 늘 내가 완료해요.
+          completer: q.to === 'partner' && q.completer === 'from' ? 'from' : 'to',
         })
         .then((id) => {
           if (q.to === 'me') dispatch({ type: 'event', event: ev('arrive', id) });
@@ -425,13 +447,32 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
       cloud
         .completeQuest(id, at)
         .then(() => {
-          // 파트너가 보낸 퀘스트를 끝냈으면 보낸 사람에게 알려요.
-          if (q && q.fromUid !== uidRef.current)
-            notifyPartner('complete', '퀘스트 완료', `${josa(nickRef.current || '상대', '이', '가')} ${josa(q.title, '을', '를')} 끝냈어요.`, id);
+          if (!q || q.fromUid === q.toUid) return;
+          const nick = josa(nickRef.current || '상대', '이', '가');
+          // 받은 퀘스트를 끝냈으면 보낸 사람에게, 보낸 퀘스트를 확인했으면 한 사람에게 알려요.
+          if (q.fromUid !== uidRef.current) notifyPartner('complete', '퀘스트 완료', `${nick} ${josa(q.title, '을', '를')} 끝냈어요.`, id);
+          else notifyPartner('complete', '퀘스트 완료', `${nick} ${josa(q.title, '을', '를')} 확인했어요.`, id);
         })
         .catch((e) => dispatch({ type: 'cloudError', message: String(e) }));
     }
     dispatch({ type: 'complete', id, at, event: ev('complete', id) });
+  }, [notifyPartner]);
+
+  const reportQuest = useCallback((id: string) => {
+    const at = Date.now();
+    dispatch({ type: 'report', id, at });
+    if (cloud) {
+      const q = rawQuestsRef.current.find((x) => x.id === id);
+      cloud
+        .reportQuest(id, at)
+        .then(() => {
+          if (q) notifyPartner('quest', `확인 요청 · ${q.title}`, `${josa(nickRef.current || '상대', '이', '가')} 다 했대요. 확인해 주세요.`, id);
+        })
+        .catch((e) => dispatch({ type: 'cloudError', message: String(e) }));
+      return;
+    }
+    // 체험 모드: 잠시 뒤 상대가 확인해 준 것처럼 완료돼요.
+    setTimeout(() => dispatch({ type: 'complete', id, at: Date.now(), event: ev('complete', id, 'partner') }), 2500);
   }, [notifyPartner]);
 
   const receiveDemoQuest = useCallback(() => {
@@ -494,6 +535,7 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
       retryLocation,
       createQuest,
       completeQuest,
+      reportQuest,
       receiveDemoQuest,
       dismissEvent,
       setNickname,
@@ -501,7 +543,7 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
       disconnectPartner,
       updateSettings,
     }),
-    [state, here, locationStatus, retryLocation, createQuest, completeQuest, receiveDemoQuest, dismissEvent, setNickname, connectPartner, disconnectPartner, updateSettings],
+    [state, here, locationStatus, retryLocation, createQuest, completeQuest, reportQuest, receiveDemoQuest, dismissEvent, setNickname, connectPartner, disconnectPartner, updateSettings],
   );
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;

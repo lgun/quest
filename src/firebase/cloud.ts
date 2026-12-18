@@ -28,7 +28,8 @@ import { firebaseConfig } from './config';
  *   users/{uid}    { nickname, code, partnerUid | null }
  *   codes/{code}   { uid }                       코드로 사람 찾기
  *   quests/{id}    { members[], fromUid, toUid, title, objective, highlights[],
- *                    place { name, lat, lng, address? } | null, due | null, createdAt, completedAt | null }
+ *                    place { name, lat, lng, address? } | null, due | null, createdAt, completedAt | null,
+ *                    completer 'to' | 'from', reportedAt | null }   completer: 누가 완료시키는지, reportedAt: 받은 사람이 "다 했어요"라고 알린 때
  *   users/{uid}/private/push  { token | null, quest, complete }   알림 주소와 받을지 여부 (나와 파트너만 읽어요)
  * 접근 규칙은 저장소 맨 위 firestore.rules 에 있어요.
  */
@@ -51,6 +52,10 @@ export type CloudQuest = {
   due: number | null;
   createdAt: number;
   completedAt: number | null;
+  /** 완료시킬 사람: 받은 사람(to, 기본) 또는 보낸 사람(from) */
+  completer: 'to' | 'from';
+  /** 보낸 사람이 확인하는 퀘스트에서, 받은 사람이 "다 했어요"라고 알린 때 */
+  reportedAt: number | null;
 };
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -129,6 +134,8 @@ export const watchQuests = (
         due: d.due ?? null,
         createdAt: d.createdAt ?? 0,
         completedAt: d.completedAt ?? null,
+        completer: d.completer === 'from' ? 'from' : 'to',
+        reportedAt: d.reportedAt ?? null,
       });
       const all = s.docs.map((x) => read(x.id, x.data()));
       const changes = s.docChanges().map((c) => ({ type: c.type, quest: read(c.doc.id, c.doc.data()) }));
@@ -139,13 +146,16 @@ export const watchQuests = (
   );
 };
 
-export async function addQuest(q: Omit<CloudQuest, 'id' | 'members' | 'completedAt'>) {
+export async function addQuest(q: Omit<CloudQuest, 'id' | 'members' | 'completedAt' | 'reportedAt'>) {
   const members = q.fromUid === q.toUid ? [q.fromUid] : [q.fromUid, q.toUid];
-  const ref = await addDoc(collection(db, 'quests'), { ...q, members, completedAt: null });
+  const ref = await addDoc(collection(db, 'quests'), { ...q, members, completedAt: null, reportedAt: null });
   return ref.id;
 }
 
 export const completeQuest = (id: string, at: number) => updateDoc(doc(db, 'quests', id), { completedAt: at });
+
+/** 받은 사람이 "다 했어요"라고 알려요. 완료는 보낸 사람이 확인해야 돼요. */
+export const reportQuest = (id: string, at: number) => updateDoc(doc(db, 'quests', id), { reportedAt: at });
 
 export const setNickname = (uid: string, nickname: string) => updateDoc(doc(db, 'users', uid), { nickname });
 

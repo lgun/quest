@@ -30,7 +30,7 @@ npx eas-cli build -p android --profile preview      # 설치용 APK (eas.json)
 
 - 새 패키지는 `npx expo install <이름>` 으로 SDK에 맞는 버전을 받아요.
 - 설치용 APK 는 실제 휴대폰용 코드(arm64-v8a)만 넣어요 (`eas.json` 의 `reactNativeArchitectures`). 네 종류를 다 넣으면 73MB, 하나만 넣으면 그 3분의 1쯤이에요. 에뮬레이터(x86)에는 설치되지 않아요.
-- 서버 규칙 시험: `node scripts/cloudtest.mjs` (연결·퀘스트 21개 항목), `node scripts/pushtest.mjs` (알림 설정 규칙). 둘 다 실제 서버에 익명 계정을 만들고 끝나면 지워요. `node scripts/listleft.mjs` 는 남은 시험 데이터를 보여줘요.
+- 서버 규칙 시험: `node scripts/cloudtest.mjs` (연결·퀘스트·완료 확인 31개 항목), `node scripts/pushtest.mjs` (알림 설정 규칙). 둘 다 실제 서버에 익명 계정을 만들고 끝나면 지워요. `node scripts/listleft.mjs` 는 남은 시험 데이터를 보여줘요.
 - 화면만 볼 때는 `EXPO_PUBLIC_FIREBASE_API_KEY= npx expo start --web` (체험 모드)로 띄워요. 그냥 띄우면 실제 서버에 익명 계정이 하나씩 생겨요.
 - 시험 빌드에서 계정을 지우려면 `EXPO_PUBLIC_QA=1` 로 빌드하면 브라우저 콘솔에 `__questQA.deleteAccount()` 가 생겨요. 일반 빌드에는 들어가지 않아요.
 
@@ -66,13 +66,15 @@ docs/screens/                   화면 시안 캡처
 users/{uid}               { nickname, code, partnerUid | null, createdAt }
 codes/{code}              { uid }                     코드 ABC-123 형식, 코드로 사람 찾기
 quests/{id}               { members[], fromUid, toUid, title, objective, highlights[],
-                            place { name, lat, lng, address? } | null, due | null, createdAt(ms), completedAt | null }
+                            place { name, lat, lng, address? } | null, due | null, createdAt(ms), completedAt | null,
+                            completer 'to' | 'from', reportedAt | null }
 users/{uid}/private/push  { token | null, quest, complete, updatedAt }   나와 파트너만 읽음
 ```
 
 - 연결은 트랜잭션으로 양쪽 `partnerUid` 를 함께 바꿔요. 규칙이 한쪽만 바꾸는 걸 막아요.
 - 목록은 "나에게 쓴 퀘스트 + 지금 파트너와 주고받은 퀘스트"만 보여요.
-- 도착 장면: 파트너가 나에게 보낸 퀘스트가 실시간으로 추가될 때. 완료 장면: 내가 보낸 퀘스트를 파트너가 끝냈을 때 (`by: 'partner'`, "건희가 완료").
+- 완료시킬 사람은 보낼 때 골라요 (`completer`). `to`(기본): 받은 사람이 "완료"를 누르면 끝. `from`: 받은 사람이 "다 했어요"(`reportedAt`)를 누르고, 보낸 사람이 "완료 확인"을 눌러야 끝. 규칙도 그 사람만 완료시킬 수 있게 막아요.
+- 도착 장면: 파트너가 나에게 보낸 퀘스트가 실시간으로 추가될 때. 완료 장면: 내가 완료시켰을 때, 그리고 파트너가 완료시켰을 때 (`by: 'partner'`, "건희가 완료" 또는 "건희가 확인").
 - 알림: 보낼 때와 완료할 때 상대의 `private/push` 를 읽어 켜져 있으면 Expo 푸시로 보내요. 앱을 보고 있을 땐 배너 없이 화면 연출만 떠요.
 
 ## 디자인 규칙 (꼭 지켜요)
