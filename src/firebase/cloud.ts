@@ -31,6 +31,7 @@ import { firebaseConfig } from './config';
  *                    place { name, lat, lng, address? } | null, due | null, createdAt, completedAt | null,
  *                    completer 'to' | 'from', reportedAt | null }   completer: 누가 완료시키는지, reportedAt: 받은 사람이 "다 했어요"라고 알린 때
  *   users/{uid}/private/push  { token | null, quest, complete }   알림 주소와 받을지 여부 (나와 파트너만 읽어요)
+ *   reactions/{id} { fromUid, toUid, emoji, createdAt }   이모티콘. 받은 쪽이 화면에 띄운 뒤 지워요.
  * 접근 규칙은 저장소 맨 위 firestore.rules 에 있어요.
  */
 
@@ -196,6 +197,32 @@ export async function disconnect(myUid: string, partnerUid: string) {
   });
 }
 
+// ── 이모티콘 ──────────────────────────────────────────────
+export type CloudReaction = { id: string; fromUid: string; toUid: string; emoji: string; createdAt: number };
+
+export const addReaction = (r: Omit<CloudReaction, 'id'>) => addDoc(collection(db, 'reactions'), r);
+
+/** 나에게 온 이모티콘. 앱을 닫아 둔 동안 쌓인 것도 켜면 한꺼번에 와요 (보낸 순서대로). */
+export const watchReactions = (uid: string, cb: (added: CloudReaction[]) => void, onError?: (e: Error) => void): Unsubscribe =>
+  onSnapshot(
+    query(collection(db, 'reactions'), where('toUid', '==', uid)),
+    (s) => {
+      const added = s
+        .docChanges()
+        .filter((c) => c.type === 'added')
+        .map((c): CloudReaction => {
+          const d = c.doc.data();
+          return { id: c.doc.id, fromUid: d.fromUid, toUid: d.toUid, emoji: String(d.emoji ?? ''), createdAt: d.createdAt ?? 0 };
+        })
+        .sort((a, b) => a.createdAt - b.createdAt);
+      if (added.length) cb(added);
+    },
+    onError,
+  );
+
+/** 화면에 띄운 이모티콘은 지워요. */
+export const removeReaction = (id: string) => deleteDoc(doc(db, 'reactions', id));
+
 // ── 푸시 알림 ──────────────────────────────────────────────
 export type PushPrefs = { token: string | null; quest: boolean; complete: boolean };
 const pushRef = (uid: string) => doc(db, 'users', uid, 'private', 'push');
@@ -221,6 +248,10 @@ export async function deleteAccount() {
   if (me?.partnerUid) await disconnect(uid, me.partnerUid);
   const mine = await getDocs(query(collection(db, 'quests'), where('members', 'array-contains', uid)));
   await Promise.all(mine.docs.filter((d) => d.data().fromUid === uid).map((d) => deleteDoc(d.ref)));
+  for (const side of ['toUid', 'fromUid']) {
+    const left = await getDocs(query(collection(db, 'reactions'), where(side, '==', uid)));
+    await Promise.all(left.docs.map((d) => deleteDoc(d.ref)));
+  }
   if (me?.code) await deleteDoc(doc(db, 'codes', me.code));
   await deleteDoc(pushRef(uid));
   await deleteDoc(doc(db, 'users', uid));

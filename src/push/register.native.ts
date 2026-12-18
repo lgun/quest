@@ -32,12 +32,15 @@ export async function registerForPush(): Promise<string | null> {
   return data;
 }
 
-/** 앱을 보고 있을 때는 화면 연출이 대신 뜨니까, 위쪽 배너는 띄우지 않고 알림 목록에만 남겨요. */
+/**
+ * 앱을 보고 있을 때는 화면 연출이 대신 뜨니까, 위쪽 배너는 띄우지 않고 알림 목록에만 남겨요.
+ * 이모티콘은 화면에 떴다 사라지면 끝이라 목록에도 남기지 않아요.
+ */
 export function setForegroundHandler() {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
+    handleNotification: async (n) => ({
       shouldShowBanner: false,
-      shouldShowList: true,
+      shouldShowList: n.request.content.data?.kind !== 'reaction',
       shouldPlaySound: false,
       shouldSetBadge: false,
     }),

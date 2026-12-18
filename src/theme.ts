@@ -37,6 +37,18 @@ export const timing = {
   fadeOut: 400,
 } as const;
 
+/**
+ * 이모티콘 줄: 아래에서 올라와 2.5초 머물고 위로 사라져요.
+ * 뒤에 밀린 게 있으면 0.3초(quick + out)만에 넘어가요. sent 는 내가 보냈을 때의 확인 줄.
+ */
+export const reactionTiming = {
+  in: 120,
+  out: 120,
+  quick: 180,
+  hold: 2500,
+  sent: 1200,
+} as const;
+
 const condensed = Platform.select({
   ios: 'AvenirNextCondensed-Heavy',
   android: 'sans-serif-condensed',
@@ -61,6 +73,9 @@ export const body = (size = 15): TextStyle => ({
 
 /** 지도 위 자막(지금 목표)의 아래 여백. 도착 장면과 지도에서 같은 자리에 떠요. */
 export const SUBTITLE_BOTTOM = 92;
+
+/** 이모티콘 줄의 아래 여백. 자막(두 줄까지) 바로 위에 떠요. */
+export const REACTION_BOTTOM = SUBTITLE_BOTTOM + 64;
 
 export const onMapShadow: TextStyle = {
   textShadowColor: 'rgba(0,0,0,0.9)',

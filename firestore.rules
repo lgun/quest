@@ -111,5 +111,17 @@ service cloud.firestore {
         && changedOnly(['reportedAt'])
         && request.resource.data.reportedAt is int;
     }
+
+    // 이모티콘: 지금 파트너에게만 보낼 수 있어요. 받은 쪽이 화면에 띄운 뒤 지워요.
+    match /reactions/{id} {
+      allow read, delete: if signedIn() && (resource.data.toUid == me() || resource.data.fromUid == me());
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['fromUid', 'toUid', 'emoji', 'createdAt'])
+        && request.resource.data.fromUid == me()
+        && request.resource.data.toUid is string
+        && request.resource.data.toUid == partnerOf(me())
+        && request.resource.data.emoji is string && request.resource.data.emoji.size() <= 20
+        && request.resource.data.createdAt is int;
+    }
   }
 }
