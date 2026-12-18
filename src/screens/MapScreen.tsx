@@ -9,11 +9,12 @@ import { placeLabel } from '../geo';
 import { canReport, nameOf, Quest, useQuests, waitingConfirm } from '../store';
 import { body, colors, display, onMapShadow, SUBTITLE_BOTTOM } from '../theme';
 
-const isToday = (t?: number) => !!t && new Date(t).toDateString() === new Date().toDateString();
+/** 오른쪽 위 목록에 한 번에 보여 줄 줄 수. 넘으면 마지막 줄이 "+ N건 더"가 돼요. */
+const MAX_ROWS = 4;
 
 /**
  * ② 지도 (기본 화면)
- * UI는 가장자리에만: 왼쪽 위 메뉴, 오른쪽 위 진행 중 목록, 아래 가운데 지금 목표.
+ * UI는 가장자리에만: 왼쪽 위 메뉴, 오른쪽 위 건수와 진행 중 목록, 아래 가운데 지금 목표.
  */
 export function MapScreen({
   selectedId,
@@ -35,8 +36,12 @@ export function MapScreen({
 
   const mine = state.quests.filter((q) => q.to === 'me');
   const active = mine.filter((q) => !q.completedAt).sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity));
-  const doneToday = mine.filter((q) => isToday(q.completedAt)).slice(0, 2);
+  const doneCount = mine.length - active.length;
   const tracked: Quest | undefined = active.find((q) => q.id === selectedId) ?? active[0];
+  // 목록이 길면 마감이 가까운 것부터 몇 줄만 보여요. 지금 따라가는 퀘스트는 늘 보이게 해요.
+  const shown = active.length > MAX_ROWS ? active.slice(0, MAX_ROWS - 1) : active;
+  if (tracked && !shown.includes(tracked)) shown[shown.length - 1] = tracked;
+  const more = active.length - shown.length;
   const place = tracked?.place;
 
   const goals = active.flatMap((q) => (q.place ? [{ id: q.id, place: q.place }] : []));
@@ -56,35 +61,41 @@ export function MapScreen({
       />
 
       {/* 왼쪽 위: 일시정지 메뉴 열기 */}
-      <Pressable onPress={onOpenMenu} hitSlop={12} style={[styles.menu, { top: insets.top + 14 }]}>
-        <Text style={[display(12, 0.2), onMapShadow, { opacity: 0.9 }]}>❚❚  퀘스트 {active.length}</Text>
+      <Pressable
+        onPress={onOpenMenu}
+        hitSlop={12}
+        accessibilityRole="button"
+        accessibilityLabel="메뉴 열기"
+        style={[styles.menu, { top: insets.top + 14 }]}
+      >
+        <Text style={[display(12, 0.2), onMapShadow, { opacity: 0.9 }]}>❚❚  메뉴</Text>
       </Pressable>
 
-      {/* 오른쪽 위: 진행 중 */}
-      {(active.length > 0 || doneToday.length > 0) && (
-        <View style={[styles.objectives, { top: insets.top + 44 }]}>
-          <Text style={[display(10, 0.2), { opacity: 0.6, marginBottom: 4 }]}>진행 중</Text>
-          {doneToday.map((q) => (
-            <View key={q.id} style={styles.objRow}>
-              <View style={[styles.square, styles.squareDone]} />
-              <Text numberOfLines={1} style={[body(12), styles.objDone]}>
+      {/* 오른쪽 위: 건수, 그 아래 진행 중인 퀘스트 */}
+      <View style={[styles.objectives, { top: insets.top + 44 }]}>
+        <Pressable onPress={onOpenMenu} hitSlop={6} accessibilityRole="button" accessibilityLabel="퀘스트 목록 열기">
+          <Text numberOfLines={1} style={[display(10, 0.12), { opacity: 0.7 }]}>
+            진행 중 {active.length}건 · 완료 {doneCount}건
+          </Text>
+        </Pressable>
+        {shown.length > 0 && <View style={styles.objGap} />}
+        {shown.map((q) => {
+          const on = q.id === tracked?.id;
+          return (
+            <Pressable key={q.id} onPress={() => onSelect(q.id)} style={styles.objRow} hitSlop={4}>
+              <View style={[styles.square, on && { borderColor: colors.goal }]} />
+              <Text numberOfLines={1} style={[body(12), { flex: 1, opacity: on ? 1 : 0.75 }]}>
                 {q.title}
               </Text>
-            </View>
-          ))}
-          {active.map((q) => {
-            const on = q.id === tracked?.id;
-            return (
-              <Pressable key={q.id} onPress={() => onSelect(q.id)} style={styles.objRow} hitSlop={4}>
-                <View style={[styles.square, on && { borderColor: colors.goal }]} />
-                <Text numberOfLines={1} style={[body(12), { flex: 1, opacity: on ? 1 : 0.75 }]}>
-                  {q.title}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
+            </Pressable>
+          );
+        })}
+        {more > 0 && (
+          <Pressable onPress={onOpenMenu} style={styles.objRow} hitSlop={4} accessibilityRole="button">
+            <Text style={[body(12), styles.objMore]}>+ {more}건 더</Text>
+          </Pressable>
+        )}
+      </View>
 
       {/* 아래 가운데: 지금 목표 (자막처럼 한 줄) */}
       <View style={[styles.subtitle, { bottom: insets.bottom + SUBTITLE_BOTTOM }]} pointerEvents="none">
@@ -163,8 +174,8 @@ const styles = StyleSheet.create({
   },
   objRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 3 },
   square: { width: 10, height: 10, borderWidth: 1.5, borderColor: '#fff' },
-  squareDone: { backgroundColor: colors.done, borderColor: colors.done },
-  objDone: { flex: 1, opacity: 0.5, textDecorationLine: 'line-through' },
+  objGap: { height: 4 },
+  objMore: { marginLeft: 18, opacity: 0.6 },
   subtitle: { position: 'absolute', left: 24, right: 24 },
   bottom: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
   locate: { width: 44, height: 44, backgroundColor: colors.hud, alignItems: 'center', justifyContent: 'center' },

@@ -32,6 +32,7 @@
   - 지도가 뜨는지 (WebView 안에서 MapLibre 가 그려요)
   - 작성 > 장소에서 검색이 되는지 (카카오에 `https://localhost` 로 전달돼요. 막히면 카카오 콘솔의 JavaScript SDK 도메인을 확인)
   - 앱을 처음 열면 위치 허용을 묻는지, 파란 화살표와 거리가 나오는지, 왼쪽 아래 화살표 버튼이 내 위치로 옮겨 주는지
+- **작성 화면 키보드:** 마감 시간을 누르면 키보드 높이만큼 아래를 비우고 그 칸으로 화면을 옮기게 했어요 (`CreateScreen` 의 `keyboard`, `revealTime`). 키보드는 웹에 없어서 폰에서만 볼 수 있어요. 폰에서 마감 시간 칸이 키보드 위로 올라오는지 확인할 것.
 - **알림을 눌렀을 때 동작:** 지금은 앱만 열려요. 해당 퀘스트로 바로 가게 하려면 `Notifications.addNotificationResponseReceivedListener` 로 `data.questId` 를 받아 처리해야 해요.
 - **웹에서 보낸 알림:** 브라우저에서 Expo 푸시 API 를 부르면 CORS 로 막힐 수 있어요. 웹은 화면 확인용이라 실제로는 폰끼리만 써요.
 
