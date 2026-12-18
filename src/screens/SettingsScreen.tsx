@@ -10,7 +10,7 @@ const CONNECT_ERROR = {
   invalid: '코드는 영문·숫자 6자리예요.',
   self: '내 코드는 입력할 수 없어요.',
   notfound: '그 코드를 가진 사람이 없어요.',
-  taken: '이미 파트너가 있어요.',
+  taken: '둘 중 한 명에게 이미 파트너가 있어요.',
   error: '연결하지 못했어요. 잠시 뒤 다시 해 주세요.',
 } as const;
 
@@ -102,15 +102,16 @@ export function SettingsScreen({ onDemoArrive }: { onDemoArrive: () => void }) {
         </View>
       )}
 
-      <Cycle label="푸시 알림" options={onOff} value={state.settings.push} onChange={(v) => updateSettings({ push: v })} render={onOffLabel} />
+      <Cycle label="알림" options={onOff} value={state.settings.push} onChange={(v) => updateSettings({ push: v })} render={onOffLabel} />
       <Cycle
         label="완료 알림"
         options={onOff}
         value={state.settings.completeNotify}
         onChange={(v) => updateSettings({ completeNotify: v })}
         render={onOffLabel}
+        disabled={!state.settings.push}
       />
-      <Cycle label="효과음" options={onOff} value={state.settings.sound} onChange={(v) => updateSettings({ sound: v })} render={onOffLabel} />
+      <Cycle label="도착 진동" options={onOff} value={state.settings.sound} onChange={(v) => updateSettings({ sound: v })} render={onOffLabel} />
 
       {state.partner && (
         <Row label={confirmCut ? '한 번 더 누르면 연결이 끊겨요' : '파트너 연결 끊기'} onPress={cut} labelStyle={{ color: colors.partner }} />
@@ -133,16 +134,16 @@ export function SettingsScreen({ onDemoArrive }: { onDemoArrive: () => void }) {
       </Row>}
 
       {state.cloudError ? (
-        <Text style={[body(12), styles.note, { color: colors.partner, opacity: 1 }]}>
+        <Text style={[body(12), styles.note, { opacity: 1 }]}>
           서버에 연결하지 못했어요. ({state.cloudError})
         </Text>
       ) : (
         <Text style={[body(12), styles.note]}>
           {state.mode === 'local'
-            ? '체험 모드예요. 이 폰 안에서만 저장돼요.'
+            ? '체험 모드예요. 이 기기 안에만 저장돼요.'
             : state.partner
               ? '퀘스트는 파트너와 실시간으로 주고받아요.'
-              : '상대에게 내 코드를 알려 주거나, 상대 코드를 입력해 연결하세요.'}
+              : '상대에게 내 코드를 알려 주거나, 상대 코드를 입력해 연결해 주세요.'}
         </Text>
       )}
     </ScrollView>

@@ -17,11 +17,17 @@ export const colors = {
   me: '#4AA8FF',
   partner: '#FF4F8B',
   done: '#3ECF6E',
-  // 지도 시안용 (실제로는 지도 SDK 다크 스타일)
+  /** 목표 원 안쪽을 옅게 채우는 노랑 */
+  goalSoft: 'rgba(242,194,48,0.18)',
+  // 지도: 땅 · 길 · 물 · 건물 · 공원. 가게 이름 같은 건 그리지 않아요.
   mapGround: '#1C1F22',
   mapRoad: '#2D3237',
   mapWater: '#17262F',
   mapBlock: '#22262A',
+  mapGreen: '#1E2A24',
+  /** 지도 위 길 이름 · 역 이름 */
+  mapLabel: 'rgba(255,255,255,0.38)',
+  mapLabelStrong: 'rgba(255,255,255,0.6)',
 } as const;
 
 /** 퀘스트 도착·완료: 0.3초 페이드인, 2.5초 유지, 0.4초 페이드아웃 */

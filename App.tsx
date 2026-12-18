@@ -30,16 +30,18 @@ function Shell() {
 
   return (
     <View style={styles.root}>
-      {tab === 'map' ? (
-        <MapScreen
-          selectedId={selectedId}
-          onSelect={setSelectedId}
-          onOpenMenu={() => setTab('quests')}
-          onCreate={() => setTab('create')}
-        />
-      ) : (
-        <SafeAreaView style={styles.menu} edges={['top']}>
-          <MenuTabs current={tab} onChange={setTab} />
+      {/* 지도는 메뉴를 여닫을 때마다 다시 불러오지 않게 늘 띄워 두고, 메뉴를 그 위에 덮어요. */}
+      <MapScreen
+        hidden={tab !== 'map'}
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+        onOpenMenu={() => setTab('quests')}
+        onCreate={() => setTab('create')}
+      />
+      {/* 메뉴도 늘 띄워 두고 숨기기만 해요. 쓰던 퀘스트가 탭을 옮겨도 지워지지 않게요. */}
+      <SafeAreaView style={[styles.menu, tab === 'map' && styles.gone]} edges={['top']}>
+        <MenuTabs current={tab} onChange={setTab} />
+        <View style={styles.fill}>
           {tab === 'quests' && (
             <QuestsScreen
               initialId={selectedId}
@@ -49,10 +51,12 @@ function Shell() {
               }}
             />
           )}
-          {tab === 'create' && <CreateScreen onSent={() => {}} />}
+          <View style={[styles.fill, tab !== 'create' && styles.gone]}>
+            <CreateScreen />
+          </View>
           {tab === 'settings' && <SettingsScreen onDemoArrive={() => {}} />}
-        </SafeAreaView>
-      )}
+        </View>
+      </SafeAreaView>
       <EventOverlay />
     </View>
   );
@@ -80,5 +84,7 @@ const styles = StyleSheet.create({
     // 웹에서 볼 때는 폰 너비로
     ...(Platform.OS === 'web' ? { width: '100%', maxWidth: 440, alignSelf: 'center' as const } : {}),
   },
-  menu: { flex: 1, backgroundColor: colors.bg },
+  menu: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg },
+  fill: { flex: 1 },
+  gone: { display: 'none' },
 });

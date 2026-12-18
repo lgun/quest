@@ -19,6 +19,7 @@ import {
   where,
 } from 'firebase/firestore';
 
+import { Place, readPlace } from '../geo';
 import { makeAuth } from './auth';
 import { firebaseConfig } from './config';
 
@@ -27,7 +28,7 @@ import { firebaseConfig } from './config';
  *   users/{uid}    { nickname, code, partnerUid | null }
  *   codes/{code}   { uid }                       코드로 사람 찾기
  *   quests/{id}    { members[], fromUid, toUid, title, objective, highlights[],
- *                    placeId | null, due | null, createdAt, completedAt | null }
+ *                    place { name, lat, lng, address? } | null, due | null, createdAt, completedAt | null }
  *   users/{uid}/private/push  { token | null, quest, complete }   알림 주소와 받을지 여부 (나와 파트너만 읽어요)
  * 접근 규칙은 저장소 맨 위 firestore.rules 에 있어요.
  */
@@ -46,7 +47,7 @@ export type CloudQuest = {
   title: string;
   objective: string;
   highlights: number[];
-  placeId: string | null;
+  place: Place | null;
   due: number | null;
   createdAt: number;
   completedAt: number | null;
@@ -124,7 +125,7 @@ export const watchQuests = (
         title: d.title ?? '',
         objective: d.objective ?? '',
         highlights: d.highlights ?? [],
-        placeId: d.placeId ?? null,
+        place: readPlace(d.place),
         due: d.due ?? null,
         createdAt: d.createdAt ?? 0,
         completedAt: d.completedAt ?? null,

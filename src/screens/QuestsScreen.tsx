@@ -4,14 +4,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Objective } from '../components/Objective';
 import { Button } from '../components/Rows';
-import { distanceFromMe, dueLabel, elapsedLabel, josa, nameOf, placeById, Quest, useQuests } from '../store';
+import { placeLabel } from '../geo';
+import { dueLabel, elapsedLabel, josa, nameOf, Quest, useQuests } from '../store';
 import { body, colors, display } from '../theme';
 
 type Box = 'received' | 'self' | 'sent';
 
 const BOXES: { id: Box; label: string; match: (q: Quest) => boolean }[] = [
   { id: 'received', label: '받은', match: (q) => q.from === 'partner' && q.to === 'me' },
-  { id: 'self', label: '내 할일', match: (q) => q.from === 'me' && q.to === 'me' },
+  { id: 'self', label: '내 할 일', match: (q) => q.from === 'me' && q.to === 'me' },
   { id: 'sent', label: '보낸', match: (q) => q.from === 'me' && q.to === 'partner' },
 ];
 
@@ -26,7 +27,7 @@ const EMPTY: Record<Box, string> = {
  * 위는 분류, 가운데는 목록(고른 줄은 흰 배경 반전), 아래는 고른 퀘스트 상세.
  */
 export function QuestsScreen({ onShowOnMap, initialId }: { onShowOnMap: (id: string) => void; initialId?: string }) {
-  const { state, completeQuest } = useQuests();
+  const { state, here, completeQuest } = useQuests();
   const insets = useSafeAreaInsets();
 
   const initialBox = useMemo<Box>(() => {
@@ -50,7 +51,7 @@ export function QuestsScreen({ onShowOnMap, initialId }: { onShowOnMap: (id: str
   }, [list, selectedId]);
 
   const sel = list.find((q) => q.id === selectedId);
-  const place = placeById(sel?.placeId);
+  const place = sel?.place;
   const canAct = sel && sel.to === 'me' && !sel.completedAt;
 
   return (
@@ -80,7 +81,7 @@ export function QuestsScreen({ onShowOnMap, initialId }: { onShowOnMap: (id: str
                 {q.title}
                 {done ? '  ✓' : ''}
               </Text>
-              {!done && q.placeId && <View style={[styles.dot, { backgroundColor: colors.goal }]} />}
+              {!done && q.place && <View style={[styles.dot, { backgroundColor: colors.goal }]} />}
             </Pressable>
           );
         })}
@@ -96,7 +97,7 @@ export function QuestsScreen({ onShowOnMap, initialId }: { onShowOnMap: (id: str
               <View style={styles.placeRow}>
                 <View style={styles.placeMark} />
                 <Text style={[body(14), { opacity: 0.75 }]}>
-                  {place.name} · {distanceFromMe(place)}m
+                  {placeLabel(place, here)}
                 </Text>
               </View>
             )}
