@@ -21,7 +21,7 @@ const CONTACT = 'zjavbxj15913@naver.com';
 
 /** ⑥ 설정 · 연결: 토글 대신 게임 옵션처럼 ‹ 켜짐 › */
 export function SettingsScreen({ onDemoArrive }: { onDemoArrive: () => void }) {
-  const { state, setNickname, connectPartner, disconnectPartner, updateSettings, receiveDemoQuest } = useQuests();
+  const { state, setNickname, connectPartner, disconnectPartner, updateSettings, receiveDemoQuest, receiveDemoReactions } = useQuests();
   const insets = useSafeAreaInsets();
   const [nick, setNick] = useState(state.me.nickname);
   const [code, setCode] = useState('');
@@ -137,6 +137,22 @@ export function SettingsScreen({ onDemoArrive }: { onDemoArrive: () => void }) {
       >
         <Text style={styles.arrow}>›</Text>
       </Row>}
+      {state.mode === 'local' && (
+        <Row
+          label="밀린 이모티콘 받아보기"
+          onPress={
+            state.partner
+              ? () => {
+                  receiveDemoReactions();
+                  onDemoArrive();
+                }
+              : undefined
+          }
+          labelStyle={{ opacity: state.partner ? 1 : 0.4 }}
+        >
+          <Text style={styles.arrow}>›</Text>
+        </Row>
+      )}
 
       {state.cloudError ? (
         <Text style={[body(12), styles.note, { opacity: 1 }]}>

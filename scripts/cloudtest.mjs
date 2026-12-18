@@ -119,6 +119,28 @@ try {
   const q4 = await addQuest(A, B.uid, '보통 퀘스트'); created.push([A, q4]);
   await denied('B reports a normal quest', () => updateDoc(doc(B.db, 'quests', q4.id), { reportedAt: Date.now() }));
 
+  // 이모티콘 (reactions): 지금 파트너에게만, 받은 쪽이 읽고 지워요
+  const react = (u, toUid, extra = {}) => addDoc(collection(u.db, 'reactions'), { fromUid: u.uid, toUid, emoji: 'happy', createdAt: Date.now(), ...extra });
+  const reactSeen = new Promise((res) => {
+    const stop = onSnapshot(query(collection(B.db, 'reactions'), where('toUid', '==', B.uid)), (s) => {
+      const added = s.docChanges().filter((c) => c.type === 'added');
+      if (added.length) { stop(); res(added[0].doc); }
+    }, () => res(null));
+  });
+  let r1 = null;
+  try { r1 = await react(A, B.uid); created.push([A, r1]); check('A sends reaction to B', true); } catch (e) { check('A sends reaction to B', false, e.code); }
+  const gotR = await Promise.race([reactSeen, new Promise((r) => setTimeout(() => r(null), 10000))]);
+  check('B receives reaction in real time', !!gotR && !!r1 && gotR.id === r1.id);
+  await denied('C sends reaction to A (not partner)', () => react(C, A.uid));
+  await denied('A sends reaction to C (not partner)', () => react(A, C.uid));
+  await denied('A sends reaction as B', () => react(A, B.uid, { fromUid: B.uid }));
+  await denied('A sends reaction with extra field', () => react(A, B.uid, { note: 'x' }));
+  if (r1) {
+    await denied('C reads A->B reaction', () => getDoc(doc(C.db, 'reactions', r1.id)));
+    await denied('C deletes A->B reaction', () => deleteDoc(doc(C.db, 'reactions', r1.id)));
+    try { await deleteDoc(doc(B.db, 'reactions', r1.id)); check('B deletes shown reaction', true); } catch (e) { check('B deletes shown reaction', false, e.code); }
+  }
+
   const q2 = await addQuest(A, A.uid, '헬스장 가기'); created.push([A, q2]);
   check('A writes self quest', true);
   const list = await getDocs(query(collection(A.db, 'quests'), where('members', 'array-contains', A.uid)));

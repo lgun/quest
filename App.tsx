@@ -5,6 +5,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { EventOverlay } from './src/components/EventOverlay';
 import { MenuTabs, Tab } from './src/components/MenuTabs';
+import { ReactionOverlay } from './src/components/ReactionOverlay';
 import { CreateScreen } from './src/screens/CreateScreen';
 import { MapScreen } from './src/screens/MapScreen';
 import { QuestsScreen } from './src/screens/QuestsScreen';
@@ -57,6 +58,7 @@ function Shell() {
           {tab === 'settings' && <SettingsScreen onDemoArrive={() => {}} />}
         </View>
       </SafeAreaView>
+      <ReactionOverlay />
       <EventOverlay />
     </View>
   );

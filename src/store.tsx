@@ -6,6 +6,7 @@ import type { Here, Place } from './geo';
 import { LocationStatus, useHere } from './location';
 import { registerForPush, setForegroundHandler } from './push/register';
 import { sendPush } from './push/send';
+import { REACTION_PUSH_GAP, REACTION_QUEUE_MAX, reactionOf, REACTIONS } from './reactions';
 
 /**
  * 앱 상태와 액션. 화면은 이 파일의 useQuests() 만 써요.
@@ -47,6 +48,12 @@ export type Settings = { push: boolean; completeNotify: boolean; sound: boolean 
 /** by: 'partner' 면 상대가 내 퀘스트를 끝낸 것 */
 export type QuestEvent = { key: number; kind: 'arrive' | 'complete'; questId: string; by?: Who };
 
+/**
+ * 화면에 잠깐 떴다 사라지는 이모티콘 줄.
+ * in: 상대가 보낸 것, out: 내가 보낸 것(확인용), fail: 보내지 못한 것. docId 는 서버 문서 (띄운 뒤 지워요).
+ */
+export type ReactionToast = { key: number; reaction: string; dir: 'in' | 'out' | 'fail'; docId?: string };
+
 export type State = {
   loaded: boolean;
   mode: 'local' | 'cloud';
@@ -56,6 +63,7 @@ export type State = {
   settings: Settings;
   quests: Quest[];
   events: QuestEvent[];
+  reactions: ReactionToast[];
 };
 
 /** 체험 모드용 장소 (역삼역 근처) */
@@ -93,6 +101,7 @@ const seed = (): State => {
     partner: { nickname: '민지', code: 'M1N-J1X' },
     settings: { push: true, completeNotify: true, sound: false },
     events: [],
+    reactions: [],
     quests: [
       {
         id: uid(),
@@ -154,6 +163,8 @@ type Action =
   | { type: 'report'; id: string; at: number }
   | { type: 'event'; event: QuestEvent }
   | { type: 'shiftEvent' }
+  | { type: 'reactions'; toasts: ReactionToast[] }
+  | { type: 'shiftReaction' }
   | { type: 'nickname'; value: string }
   | { type: 'partner'; value: Person | null }
   | { type: 'settings'; value: Partial<Settings> }
@@ -179,6 +190,10 @@ const reducer = (s: State, a: Action): State => {
       return { ...s, events: [...s.events, a.event] };
     case 'shiftEvent':
       return { ...s, events: s.events.slice(1) };
+    case 'reactions':
+      return { ...s, reactions: [...s.reactions, ...a.toasts] };
+    case 'shiftReaction':
+      return { ...s, reactions: s.reactions.slice(1) };
     case 'nickname':
       return { ...s, me: { ...s.me, nickname: a.value } };
     case 'partner':
@@ -212,6 +227,12 @@ type Api = {
   reportQuest: (id: string) => void;
   receiveDemoQuest: () => void;
   dismissEvent: () => void;
+  /** 상대에게 이모티콘을 보내요 (reactions.ts 의 id) */
+  sendReaction: (id: string) => void;
+  /** 체험용: 상대가 보낸 이모티콘이 밀려 있다가 한꺼번에 오는 모습 */
+  receiveDemoReactions: () => void;
+  /** 맨 앞 이모티콘 줄을 다 보여 줬을 때 */
+  dismissReaction: () => void;
   setNickname: (v: string) => void;
   connectPartner: (code: string) => Promise<ConnectResult>;
   disconnectPartner: () => void;
@@ -222,6 +243,7 @@ const Ctx = createContext<Api | null>(null);
 
 let eventKey = 1;
 const ev = (kind: QuestEvent['kind'], questId: string, by?: Who): QuestEvent => ({ key: eventKey++, kind, questId, by });
+const toast = (reaction: string, dir: ReactionToast['dir'], docId?: string): ReactionToast => ({ key: eventKey++, reaction, dir, docId });
 
 const normalizeCode = (raw: string) => {
   const code = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -236,6 +258,7 @@ const blank: State = {
   settings: { push: true, completeNotify: true, sound: false },
   quests: [],
   events: [],
+  reactions: [],
 };
 
 // 서버 설정이 있을 때만 Firebase 를 불러와요 (없으면 체험 모드).
@@ -257,7 +280,7 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.getItem(LOCAL_KEY)
       .then((raw) => {
         const saved = raw ? (JSON.parse(raw) as State) : null;
-        dispatch({ type: 'load', state: saved ? { ...saved, mode: 'local', loaded: true, events: [] } : seed() });
+        dispatch({ type: 'load', state: saved ? { ...saved, mode: 'local', loaded: true, events: [], reactions: [] } : seed() });
       })
       .catch(() => dispatch({ type: 'load', state: seed() }));
   }, []);
@@ -265,7 +288,7 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!state.loaded) return;
     if (state.mode === 'local') {
-      const { events, loaded, ...rest } = state;
+      const { events, reactions, loaded, ...rest } = state;
       AsyncStorage.setItem(LOCAL_KEY, JSON.stringify(rest)).catch(() => {});
     } else {
       AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings)).catch(() => {});
@@ -276,11 +299,14 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
   const [cloudMe, setCloudMe] = useState<import('./firebase/cloud').CloudUser | null>(null);
   const [cloudPartner, setCloudPartner] = useState<import('./firebase/cloud').CloudUser | null>(null);
   const [rawQuests, setRawQuests] = useState<import('./firebase/cloud').CloudQuest[]>([]);
+  /** 서버에서 막 받은 이모티콘. 파트너가 누구인지 알게 된 뒤에 화면 줄로 옮겨요. */
+  const [rawReactions, setRawReactions] = useState<import('./firebase/cloud').CloudReaction[]>([]);
 
   useEffect(() => {
     if (!cloud) return;
     let stopMe: (() => void) | undefined;
     let stopQuests: (() => void) | undefined;
+    let stopReactions: (() => void) | undefined;
     let alive = true;
     const fail = (e: unknown) => {
       console.warn('[quest] cloud', e);
@@ -325,11 +351,18 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
         },
         fail,
       );
+      // 이모티콘은 곁들이는 기능이라, 못 받아도 앱 전체 오류로 띄우지 않아요.
+      stopReactions = cloud.watchReactions(
+        user.uid,
+        (added) => setRawReactions((prev) => [...prev, ...added]),
+        (e) => console.warn('[quest] reactions', e),
+      );
     })().catch(fail);
     return () => {
       alive = false;
       stopMe?.();
       stopQuests?.();
+      stopReactions?.();
     };
   }, []);
 
@@ -346,13 +379,14 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
   }, [signedInUid, pushToken, pushOn, completeNotify]);
 
   /** 파트너가 알림을 켜 두었으면 휴대폰으로 알려요. 실패해도 퀘스트는 이미 서버에 있어요. */
-  const notifyPartner = useCallback(async (kind: 'quest' | 'complete', title: string, body: string, questId: string) => {
+  const notifyPartner = useCallback(async (kind: 'quest' | 'complete' | 'reaction', title: string, body?: string, questId?: string) => {
     const other = partnerUidRef.current;
     if (!cloud || !other) return;
     try {
       const prefs = await cloud.getPushPrefs(other);
-      if (!prefs?.token || !prefs[kind]) return;
-      await sendPush(prefs.token, { title, body, data: { questId, kind } });
+      // 이모티콘 알림은 상대의 "알림" 설정을 따라요.
+      if (!prefs?.token || !prefs[kind === 'reaction' ? 'quest' : kind]) return;
+      await sendPush(prefs.token, { title, body, data: questId ? { questId, kind } : { kind } });
     } catch (e) {
       console.warn('[quest] notify', e);
     }
@@ -408,6 +442,18 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
       })),
     });
   }, [rawQuests, partnerUid]);
+
+  // 받은 이모티콘 중 지금 파트너가 보낸 것만 화면 줄에 올려요. 너무 많이 밀렸으면 마지막 몇 개만.
+  useEffect(() => {
+    if (!cloud || !cloudMe || rawReactions.length === 0) return;
+    const drop = (id: string) => cloud.removeReaction(id).catch(() => {});
+    const known = rawReactions.filter((r) => r.fromUid === partnerUid && reactionOf(r.emoji));
+    const show = known.slice(-REACTION_QUEUE_MAX);
+    rawReactions.filter((r) => !show.includes(r)).forEach((r) => drop(r.id));
+    if (show.length) dispatch({ type: 'reactions', toasts: show.map((r) => toast(r.emoji, 'in', r.id)) });
+    // 처리하는 사이에 새로 온 건 남겨 둬요.
+    setRawReactions((prev) => prev.filter((r) => !rawReactions.includes(r)));
+  }, [rawReactions, cloudMe, partnerUid]);
 
   // ── 액션 ─────────────────────────────────────────────────
   const createQuest = useCallback<Api['createQuest']>((q) => {
@@ -483,6 +529,49 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const dismissEvent = useCallback(() => dispatch({ type: 'shiftEvent' }), []);
+
+  const lastReactionPush = useRef(0);
+  const sendReaction = useCallback((id: string) => {
+    const r = reactionOf(id);
+    if (!r) return;
+    dispatch({ type: 'reactions', toasts: [toast(id, 'out')] });
+    if (!cloud) {
+      // 체험 모드: 잠시 뒤 상대가 아무 이모티콘으로 답해 줘요.
+      const back = REACTIONS[Math.floor(Math.random() * REACTIONS.length)];
+      setTimeout(() => dispatch({ type: 'reactions', toasts: [toast(back.id, 'in')] }), 1600);
+      return;
+    }
+    const me = uidRef.current;
+    const other = partnerUidRef.current;
+    if (!me || !other) return;
+    cloud
+      .addReaction({ fromUid: me, toUid: other, emoji: id, createdAt: Date.now() })
+      .then(() => {
+        // 화면에는 누를 때마다 뜨지만, 휴대폰 알림은 1분에 한 번만 보내요.
+        const now = Date.now();
+        if (now - lastReactionPush.current < REACTION_PUSH_GAP) return;
+        lastReactionPush.current = now;
+        notifyPartner('reaction', `${r.emoji} ${josa(nickRef.current || '상대', '이', '가')} ${r.verb}`);
+      })
+      .catch((e) => {
+        console.warn('[quest] reaction', e);
+        dispatch({ type: 'reactions', toasts: [toast(id, 'fail')] });
+      });
+  }, [notifyPartner]);
+
+  const receiveDemoReactions = useCallback(() => {
+    if (cloud) return;
+    const pick = ['content', 'thanks', 'cheer', 'love', 'happy'];
+    dispatch({ type: 'reactions', toasts: pick.map((id) => toast(id, 'in')) });
+  }, []);
+
+  const reactionsRef = useRef(state.reactions);
+  reactionsRef.current = state.reactions;
+  const dismissReaction = useCallback(() => {
+    const head = reactionsRef.current[0];
+    if (cloud && head?.docId) cloud.removeReaction(head.docId).catch(() => {});
+    dispatch({ type: 'shiftReaction' });
+  }, []);
   const updateSettings = useCallback((value: Partial<Settings>) => dispatch({ type: 'settings', value }), []);
 
   const setNickname = useCallback((value: string) => {
@@ -538,12 +627,15 @@ export function QuestProvider({ children }: { children: React.ReactNode }) {
       reportQuest,
       receiveDemoQuest,
       dismissEvent,
+      sendReaction,
+      receiveDemoReactions,
+      dismissReaction,
       setNickname,
       connectPartner,
       disconnectPartner,
       updateSettings,
     }),
-    [state, here, locationStatus, retryLocation, createQuest, completeQuest, reportQuest, receiveDemoQuest, dismissEvent, setNickname, connectPartner, disconnectPartner, updateSettings],
+    [state, here, locationStatus, retryLocation, createQuest, completeQuest, reportQuest, receiveDemoQuest, dismissEvent, sendReaction, receiveDemoReactions, dismissReaction, setNickname, connectPartner, disconnectPartner, updateSettings],
   );
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;

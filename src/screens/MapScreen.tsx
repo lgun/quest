@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
@@ -6,15 +6,19 @@ import Svg, { Path } from 'react-native-svg';
 import { GameMap, GameMapHandle } from '../components/GameMap';
 import { Objective } from '../components/Objective';
 import { placeLabel } from '../geo';
+import { REACTIONS } from '../reactions';
 import { canReport, nameOf, Quest, useQuests, waitingConfirm } from '../store';
 import { body, colors, display, onMapShadow, SUBTITLE_BOTTOM } from '../theme';
 
 /** 오른쪽 위 목록에 한 번에 보여 줄 줄 수. 넘으면 마지막 줄이 "+ N건 더"가 돼요. */
 const MAX_ROWS = 4;
 
+/** 이모티콘 줄은 마지막으로 누른 뒤 이만큼 지나면 저절로 접혀요. */
+const REACTIONS_CLOSE_MS = 5000;
+
 /**
  * ② 지도 (기본 화면)
- * UI는 가장자리에만: 왼쪽 위 메뉴, 오른쪽 위 건수와 진행 중 목록, 아래 가운데 지금 목표.
+ * UI는 가장자리에만: 왼쪽 위 메뉴, 오른쪽 위 건수와 진행 중 목록, 아래 가운데 지금 목표, 왼쪽 아래 내 위치와 이모티콘.
  */
 export function MapScreen({
   selectedId,
@@ -30,9 +34,21 @@ export function MapScreen({
   onOpenMenu: () => void;
   onCreate: () => void;
 }) {
-  const { state, here, locationStatus, retryLocation, completeQuest, reportQuest } = useQuests();
+  const { state, here, locationStatus, retryLocation, completeQuest, reportQuest, sendReaction } = useQuests();
   const map = useRef<GameMapHandle>(null);
   const insets = useSafeAreaInsets();
+
+  // 이모티콘: 왼쪽 아래 버튼을 누르면 위로 펼쳐져요. sent 는 방금 누른 횟수 (접히는 시간을 다시 재요).
+  const [reacting, setReacting] = useState(false);
+  const [sent, setSent] = useState(0);
+  useEffect(() => {
+    if (!reacting) return;
+    const t = setTimeout(() => setReacting(false), REACTIONS_CLOSE_MS);
+    return () => clearTimeout(t);
+  }, [reacting, sent]);
+  useEffect(() => {
+    if (hidden || !state.partner) setReacting(false);
+  }, [hidden, state.partner]);
 
   const mine = state.quests.filter((q) => q.to === 'me');
   const active = mine.filter((q) => !q.completedAt).sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity));
@@ -110,18 +126,50 @@ export function MapScreen({
         )}
       </View>
 
+      {/* 왼쪽 아래 버튼 위로 펼쳐지는 이모티콘 (파트너가 있을 때만) */}
+      {state.partner && reacting && (
+        <View style={[styles.reactions, { bottom: insets.bottom + 28 + 44 + 2 }]}>
+          {REACTIONS.map((r) => (
+            <Pressable
+              key={r.id}
+              onPress={() => {
+                sendReaction(r.id);
+                setSent((n) => n + 1);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`${r.emoji} 보내기`}
+              style={({ pressed }) => [styles.locate, pressed && styles.reactionPressed]}
+            >
+              <Text style={styles.emoji}>{r.emoji}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+
       {/* 아래: 내 위치 · 장소 · 완료 */}
       <View style={[styles.bottom, { bottom: insets.bottom + 28 }]}>
-        <Pressable
-          onPress={() => (here ? map.current?.centerOnMe() : retryLocation())}
-          accessibilityRole="button"
-          accessibilityLabel={here ? '내 위치로 지도 옮기기' : '내 위치 켜기'}
-          style={({ pressed }) => [styles.locate, pressed && { opacity: 0.75 }]}
-        >
-          <Svg width={20} height={20} viewBox="-13 -13 26 26" opacity={here ? 1 : 0.4}>
-            <Path d="M0 -11 L8 8 L0 3 L-8 8 Z" fill={here ? colors.me : 'none'} stroke="#fff" strokeWidth={1.5} strokeLinejoin="round" />
-          </Svg>
-        </Pressable>
+        <View style={styles.corner}>
+          {state.partner && (
+            <Pressable
+              onPress={() => setReacting((v) => !v)}
+              accessibilityRole="button"
+              accessibilityLabel={reacting ? '이모티콘 접기' : '이모티콘 보내기'}
+              style={({ pressed }) => [styles.locate, reacting && styles.reactionOpen, pressed && { opacity: 0.75 }]}
+            >
+              {reacting ? <Text style={[display(16, 0), { color: '#000' }]}>✕</Text> : <Text style={styles.emoji}>🙂</Text>}
+            </Pressable>
+          )}
+          <Pressable
+            onPress={() => (here ? map.current?.centerOnMe() : retryLocation())}
+            accessibilityRole="button"
+            accessibilityLabel={here ? '내 위치로 지도 옮기기' : '내 위치 켜기'}
+            style={({ pressed }) => [styles.locate, pressed && { opacity: 0.75 }]}
+          >
+            <Svg width={20} height={20} viewBox="-13 -13 26 26" opacity={here ? 1 : 0.4}>
+              <Path d="M0 -11 L8 8 L0 3 L-8 8 Z" fill={here ? colors.me : 'none'} stroke="#fff" strokeWidth={1.5} strokeLinejoin="round" />
+            </Svg>
+          </Pressable>
+        </View>
         <View style={styles.placeText}>
           {!!(place || tracked) && (
             <Text numberOfLines={1} style={[body(13), onMapShadow, { opacity: 0.9 }]}>
@@ -179,6 +227,11 @@ const styles = StyleSheet.create({
   subtitle: { position: 'absolute', left: 24, right: 24 },
   bottom: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
   locate: { width: 44, height: 44, backgroundColor: colors.hud, alignItems: 'center', justifyContent: 'center' },
+  corner: { flexDirection: 'row', gap: 2 },
+  reactions: { position: 'absolute', left: 16, gap: 2 },
+  reactionPressed: { backgroundColor: colors.faint },
+  reactionOpen: { backgroundColor: '#fff' },
+  emoji: { fontSize: 20, lineHeight: 26, color: colors.text },
   placeText: { flex: 1, paddingBottom: 2 },
   complete: { backgroundColor: '#fff', paddingVertical: 11, paddingHorizontal: 16 },
   waiting: { backgroundColor: colors.hud },
