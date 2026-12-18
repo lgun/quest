@@ -13,6 +13,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  setDoc,
   Unsubscribe,
   updateDoc,
   where,
@@ -27,6 +28,7 @@ import { firebaseConfig } from './config';
  *   codes/{code}   { uid }                       코드로 사람 찾기
  *   quests/{id}    { members[], fromUid, toUid, title, objective, highlights[],
  *                    placeId | null, due | null, createdAt, completedAt | null }
+ *   users/{uid}/private/push  { token | null, quest, complete }   알림 주소와 받을지 여부 (나와 파트너만 읽어요)
  * 접근 규칙은 저장소 맨 위 firestore.rules 에 있어요.
  */
 
@@ -148,8 +150,10 @@ export const setNickname = (uid: string, nickname: string) => updateDoc(doc(db, 
 
 export type ConnectResult = 'ok' | 'invalid' | 'self' | 'notfound' | 'taken';
 
-/** 상대 코드로 서로를 파트너로 묶어요. 상대가 이미 다른 사람과 연결돼 있으면 막아요. */
-/** 연결에 성공하면 상대 정보도 함께 돌려줘요. 화면이 서버 알림을 기다리지 않고 바로 바뀌게요. */
+/**
+ * 상대 코드로 서로를 파트너로 묶어요. 상대가 이미 다른 사람과 연결돼 있으면 막아요.
+ * 연결에 성공하면 상대 정보도 함께 돌려줘요. 화면이 서버 알림을 기다리지 않고 바로 바뀌게요.
+ */
 export async function connect(myUid: string, code: string): Promise<{ result: ConnectResult; partner?: CloudUser }> {
   let partner: CloudUser | undefined;
   const result = await runTransaction(db, async (tx): Promise<ConnectResult> => {
@@ -181,6 +185,22 @@ export async function disconnect(myUid: string, partnerUid: string) {
   });
 }
 
+// ── 푸시 알림 ──────────────────────────────────────────────
+export type PushPrefs = { token: string | null; quest: boolean; complete: boolean };
+const pushRef = (uid: string) => doc(db, 'users', uid, 'private', 'push');
+
+/** 내 알림 주소와 설정을 저장해요. token 을 빼면 설정만 바꿔요. */
+export const savePushPrefs = (uid: string, prefs: Partial<PushPrefs>) =>
+  setDoc(pushRef(uid), { ...prefs, updatedAt: serverTimestamp() }, { merge: true });
+
+/** 파트너의 알림 주소와 설정을 읽어요. 규칙상 나와 내 파트너만 읽을 수 있어요. */
+export async function getPushPrefs(uid: string): Promise<PushPrefs | null> {
+  const s = await getDoc(pushRef(uid));
+  if (!s.exists()) return null;
+  const d = s.data();
+  return { token: typeof d.token === 'string' ? d.token : null, quest: d.quest !== false, complete: d.complete !== false };
+}
+
 /** 내 계정과 내가 보낸 퀘스트를 모두 지워요 (시험용, 나중에 "계정 지우기"에도 써요). */
 export async function deleteAccount() {
   const user = auth.currentUser;
@@ -191,6 +211,7 @@ export async function deleteAccount() {
   const mine = await getDocs(query(collection(db, 'quests'), where('members', 'array-contains', uid)));
   await Promise.all(mine.docs.filter((d) => d.data().fromUid === uid).map((d) => deleteDoc(d.ref)));
   if (me?.code) await deleteDoc(doc(db, 'codes', me.code));
+  await deleteDoc(pushRef(uid));
   await deleteDoc(doc(db, 'users', uid));
   await deleteUser(user);
 }

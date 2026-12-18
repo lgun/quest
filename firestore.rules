@@ -58,6 +58,18 @@ service cloud.firestore {
           || (request.resource.data.partnerUid == null
             && (uid == me() || resource.data.partnerUid == me()))
         );
+
+      // 알림 주소와 알림 설정: 나와 지금 내 파트너만 읽어요. 쓰는 건 나만.
+      match /private/push {
+        allow read: if signedIn() && (uid == me() || partnerOf(uid) == me());
+        allow delete: if signedIn() && uid == me();
+        allow create, update: if signedIn() && uid == me()
+          && request.resource.data.keys().hasOnly(['token', 'quest', 'complete', 'updatedAt'])
+          && (!('token' in request.resource.data) || request.resource.data.token == null
+              || (request.resource.data.token is string && request.resource.data.token.size() < 200))
+          && (!('quest' in request.resource.data) || request.resource.data.quest is bool)
+          && (!('complete' in request.resource.data) || request.resource.data.complete is bool);
+      }
     }
 
     match /quests/{id} {
