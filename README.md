@@ -64,7 +64,7 @@ src/screens/                ② 지도 · ④ 목록 · ⑤ 작성 · ⑥ 설정
 1. Expo 계정을 만들고 `npx eas init` 으로 이 앱을 연결해요. 만들어진 프로젝트 ID 가 `app.json` 의 `extra.eas.projectId` 에 들어가요.
 2. **안드로이드:** Firebase 콘솔 > 프로젝트 설정 > 앱 추가 > Android, 패키지 이름 `com.lgun.quest`. 받은 `google-services.json` 을 저장소 맨 위에 두면 [`app.config.js`](app.config.js) 가 알아서 넣어요. FCM 서비스 계정 키를 Expo 에 올려요 (`npx eas credentials`).
 3. **아이폰:** 유료 Apple Developer 계정이 필요해요. `npx eas credentials` 가 알림 인증서를 만들어 줘요.
-4. `npx eas build --profile development` 로 빌드해 두 휴대폰에 설치해요.
+4. `npx eas build -p android --profile preview` 로 설치 파일(APK)을 만들어 두 휴대폰에 설치해요. expo.dev 에서 GitHub 저장소를 연결하면 웹에서 바로 빌드할 수도 있어요.
 
 ## 지금 되는 것
 
